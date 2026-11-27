@@ -100,6 +100,7 @@ class DevBuild {
   String get executable => '${j['executable'] ?? ''}';
   String get notes => '${j['notes'] ?? ''}';
   String get reviewNote => '${j['review_note'] ?? ''}';
+  String get externalUrl => '${j['external_url'] ?? ''}';
   int get size => (j['size'] is String ? int.tryParse(j['size'] as String) : (j['size'] as num?)?.toInt()) ?? 0;
   int get chunkSize => (j['chunk_size'] as num?)?.toInt() ?? 8 << 20;
   int get chunks => (size / chunkSize).ceil();

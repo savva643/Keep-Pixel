@@ -27,6 +27,8 @@ bool Context(FContext& Out, FString& Error)
     Error.Reset(); return true;
 }
 using FResult = TFunction<void(bool, const TSharedPtr<FJsonValue>&, const FString&)>;
+// The error code of the last failed request (game thread), for lobby errors.
+FString GLastCode;
 void Send(const FString& Verb, const FString& Path, const TSharedPtr<FJsonObject>& Body, FResult Done)
 {
     FContext C; FString Error;
@@ -55,11 +57,15 @@ void Send(const FString& Verb, const FString& Path, const TSharedPtr<FJsonObject
             FString Message = FString::Printf(TEXT("SDK request failed (HTTP %d)."), Response->GetResponseCode());
             const TSharedPtr<FJsonObject>* Failure = nullptr;
             if (Envelope->TryGetObjectField(TEXT("error"), Failure) && Failure && Failure->IsValid())
+            {
                 (*Failure)->TryGetStringField(TEXT("message"), Message);
+                (*Failure)->TryGetStringField(TEXT("code"), GLastCode);
+            }
             Done(false, nullptr, Message); return;
         }
         const TSharedPtr<FJsonValue> Data = Envelope->TryGetField(TEXT("data"));
         if (!Data.IsValid()) { Done(false, nullptr, TEXT("SDK response has no data.")); return; }
+        GLastCode.Reset();
         Done(true, Data, TEXT(""));
     });
     if (!Request->ProcessRequest()) Done(false, nullptr, TEXT("Cannot start SDK request."));
@@ -124,4 +130,83 @@ void UKeepPixelAPI::SetOverlayVisible(bool Visible, FKeepPixelResult Completed)
 {
     auto Body = MakeShared<FJsonObject>(); Body->SetBoolField(TEXT("visible"), Visible);
     Send(TEXT("POST"), TEXT("/overlay"), Body, [Completed](bool OK, const TSharedPtr<FJsonValue>&, const FString& Error) { Completed.ExecuteIfBound(OK, Error); });
+}
+
+namespace {
+bool IsLobbyID(const FString& ID)
+{
+    if (ID.Len() != 36) return false;
+    for (const TCHAR C : ID) if (!FChar::IsHexDigit(C) && C != TEXT('-')) return false;
+    return true;
+}
+FKeepPixelLobby ParseLobby(const TSharedPtr<FJsonObject>& O)
+{
+    FKeepPixelLobby L;
+    L.ID = String(O, TEXT("id")); L.Name = String(O, TEXT("name")); L.Map = String(O, TEXT("map"));
+    L.Version = String(O, TEXT("version")); L.Status = String(O, TEXT("status")); L.Visibility = String(O, TEXT("visibility"));
+    O->TryGetNumberField(TEXT("players"), L.Players); O->TryGetNumberField(TEXT("max_players"), L.MaxPlayers);
+    O->TryGetBoolField(TEXT("friend"), L.bFriend);
+    const TSharedPtr<FJsonObject>* Host = nullptr;
+    if (O->TryGetObjectField(TEXT("host"), Host) && Host && Host->IsValid())
+    { L.HostID = String(*Host, TEXT("global_id")); L.HostName = String(*Host, TEXT("name")); L.HostAvatar = String(*Host, TEXT("avatar")); }
+    const TSharedPtr<FJsonObject>* Relay = nullptr;
+    if (O->TryGetObjectField(TEXT("relay"), Relay) && Relay && Relay->IsValid())
+    { L.RelayHost = String(*Relay, TEXT("host")); (*Relay)->TryGetNumberField(TEXT("port"), L.RelayPort); }
+    return L;
+}
+void LobbyReply(FKeepPixelLobbyResult Completed, bool OK, const TSharedPtr<FJsonValue>& Data, const FString& Error, bool bWrapped)
+{
+    FKeepPixelLobby L; FString Ticket;
+    bool Valid = OK && Data.IsValid() && Data->Type == EJson::Object;
+    if (Valid) {
+        const TSharedPtr<FJsonObject> O = Data->AsObject();
+        Ticket = String(O, TEXT("ticket"));
+        const TSharedPtr<FJsonObject>* Inner = nullptr;
+        if (bWrapped) Valid = O->TryGetObjectField(TEXT("lobby"), Inner) && Inner && Inner->IsValid();
+        if (Valid) L = ParseLobby(bWrapped ? *Inner : O);
+        Valid = Valid && !L.ID.IsEmpty() && !Ticket.IsEmpty();
+    }
+    Completed.ExecuteIfBound(Valid, L, Ticket, Valid ? FString() : GLastCode,
+        Valid ? FString() : (Error.IsEmpty() ? FString(TEXT("Invalid lobby response.")) : Error));
+}
+}
+
+void UKeepPixelAPI::CreateLobby(int32 MaxPlayers, const FString& Map, const FString& Name, const FString& Version, bool bPublic, FKeepPixelLobbyResult Completed)
+{
+    auto Body = MakeShared<FJsonObject>();
+    Body->SetNumberField(TEXT("max_players"), FMath::Clamp(MaxPlayers, 2, 16));
+    Body->SetStringField(TEXT("map"), Map.Left(64)); Body->SetStringField(TEXT("name"), Name.Left(40));
+    Body->SetStringField(TEXT("version"), Version.Left(40)); Body->SetStringField(TEXT("visibility"), bPublic ? TEXT("public") : TEXT("friends"));
+    Send(TEXT("POST"), TEXT("/lobbies"), Body, [Completed](bool OK, const TSharedPtr<FJsonValue>& Data, const FString& Error) { LobbyReply(Completed, OK, Data, Error, false); });
+}
+void UKeepPixelAPI::HeartbeatLobby(const FString& LobbyID, int32 Players, bool bRacing, FKeepPixelResult Completed)
+{
+    if (!IsLobbyID(LobbyID)) { Completed.ExecuteIfBound(false, TEXT("Invalid lobby ID.")); return; }
+    auto Body = MakeShared<FJsonObject>();
+    Body->SetNumberField(TEXT("players"), FMath::Max(0, Players)); Body->SetStringField(TEXT("status"), bRacing ? TEXT("racing") : TEXT("open"));
+    Send(TEXT("POST"), TEXT("/lobbies/") + LobbyID + TEXT("/heartbeat"), Body, [Completed](bool OK, const TSharedPtr<FJsonValue>&, const FString& Error) { Completed.ExecuteIfBound(OK, Error); });
+}
+void UKeepPixelAPI::CloseLobby(const FString& LobbyID, FKeepPixelResult Completed)
+{
+    if (!IsLobbyID(LobbyID)) { Completed.ExecuteIfBound(false, TEXT("Invalid lobby ID.")); return; }
+    Send(TEXT("DELETE"), TEXT("/lobbies/") + LobbyID, nullptr, [Completed](bool OK, const TSharedPtr<FJsonValue>&, const FString& Error) { Completed.ExecuteIfBound(OK, Error); });
+}
+void UKeepPixelAPI::ListLobbies(FKeepPixelLobbiesResult Completed)
+{
+    Send(TEXT("GET"), TEXT("/lobbies"), nullptr, [Completed](bool OK, const TSharedPtr<FJsonValue>& Data, const FString& Error) {
+        TArray<FKeepPixelLobby> Lobbies;
+        bool Valid = OK && Data.IsValid() && Data->Type == EJson::Array;
+        if (Valid) for (const auto& V : Data->AsArray()) {
+            if (!V.IsValid() || V->Type != EJson::Object) { Valid = false; break; }
+            Lobbies.Add(ParseLobby(V->AsObject()));
+        }
+        if (!Valid) Lobbies.Reset();
+        Completed.ExecuteIfBound(Valid, Lobbies, Valid ? FString() : (Error.IsEmpty() ? FString(TEXT("Invalid lobbies response.")) : Error));
+    });
+}
+void UKeepPixelAPI::JoinLobby(const FString& LobbyID, const FString& Version, FKeepPixelLobbyResult Completed)
+{
+    if (!IsLobbyID(LobbyID)) { Completed.ExecuteIfBound(false, FKeepPixelLobby(), FString(), TEXT("invalid_request"), TEXT("Invalid lobby ID.")); return; }
+    auto Body = MakeShared<FJsonObject>(); Body->SetStringField(TEXT("version"), Version.Left(40));
+    Send(TEXT("POST"), TEXT("/lobbies/") + LobbyID + TEXT("/join"), Body, [Completed](bool OK, const TSharedPtr<FJsonValue>& Data, const FString& Error) { LobbyReply(Completed, OK, Data, Error, true); });
 }

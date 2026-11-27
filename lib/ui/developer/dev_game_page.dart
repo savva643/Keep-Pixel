@@ -728,7 +728,10 @@ class _Builds extends StatefulWidget {
 }
 
 class _BuildsState extends State<_Builds> with AutomaticKeepAliveClientMixin {
-  final version = TextEditingController(), notes = TextEditingController();
+  final version = TextEditingController(),
+      notes = TextEditingController(),
+      link = TextEditingController();
+  bool external = false, linking = false;
   String? file, exe;
   int? size;
   List<String> exes = const [];
@@ -757,6 +760,7 @@ class _BuildsState extends State<_Builds> with AutomaticKeepAliveClientMixin {
   @override
   void dispose() {
     version.dispose();
+    link.dispose();
     notes.dispose();
     super.dispose();
   }
@@ -789,6 +793,37 @@ class _BuildsState extends State<_Builds> with AutomaticKeepAliveClientMixin {
     }
   }
 
+  /// Registers a build kept at the developer's own link.
+  Future<void> addLink() async {
+    setState(() => linking = true);
+    try {
+      final hash = await fileSha256(file!);
+      final game = await widget.page.widget.api.addExternalBuild(widget.game.id, {
+        'url': link.text.trim(),
+        'version': version.text.trim(),
+        'executable': exe,
+        'notes': notes.text.trim(),
+        'size': size,
+        'sha256': hash,
+      });
+      widget.page.apply(game);
+      if (mounted) {
+        setState(() {
+          file = null;
+          exes = const [];
+          link.clear();
+          version.clear();
+          notes.clear();
+        });
+        notice(context, 'Сборка добавлена и ждёт модератора');
+      }
+    } catch (e) {
+      if (mounted) notice(context, '$e');
+    } finally {
+      if (mounted) setState(() => linking = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
@@ -809,7 +844,31 @@ class _BuildsState extends State<_Builds> with AutomaticKeepAliveClientMixin {
                   title: 'Сборки загружаются из Keep Pixel на компьютере',
                   text: 'Витрину и публикацию можно настроить и отсюда.')
             else ...[
-              if (pending != null && !up.running)
+              Padding(
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: SegmentedButton<bool>(
+                      segments: const [
+                        ButtonSegment(
+                            value: false,
+                            icon: Icon(Icons.cloud_upload_rounded),
+                            label: Text('На сервер Keep Pixel')),
+                        ButtonSegment(
+                            value: true,
+                            icon: Icon(Icons.link_rounded),
+                            label: Text('Своя ссылка')),
+                      ],
+                      selected: {external},
+                      onSelectionChanged: (v) =>
+                          setState(() => external = v.first))),
+              if (external)
+                const Padding(
+                    padding: EdgeInsets.only(bottom: 12),
+                    child: Text(
+                        'Архив лежит у вас (CDN, S3, хостинг файлов), сервер хранит только ссылку. '
+                        'Выберите тот же ZIP: клиент посчитает размер и SHA-256, а лаунчер игроков сверит их после скачивания. '
+                        'Ссылка должна сразу отдавать файл по https, без страницы скачивания. Антивирус такие сборки не проверяет: это делает модератор.',
+                        style: TextStyle(color: Kp.muted, height: 1.5))),
+              if (pending != null && !up.running && !external)
                 Padding(
                     padding: const EdgeInsets.only(bottom: 12),
                     child: Callout(
@@ -879,6 +938,15 @@ class _BuildsState extends State<_Builds> with AutomaticKeepAliveClientMixin {
                             child: Text(e, overflow: TextOverflow.ellipsis))
                     ],
                     onChanged: (v) => setState(() => exe = v)),
+                if (external) ...[
+                  const SizedBox(height: 12),
+                  TextField(
+                      controller: link,
+                      keyboardType: TextInputType.url,
+                      decoration: const InputDecoration(
+                          labelText: 'Прямая ссылка на ZIP',
+                          hintText: 'https://cdn.example.com/game-1.0.0.zip')),
+                ],
                 const SizedBox(height: 12),
                 TextField(
                     controller: version,
@@ -893,6 +961,20 @@ class _BuildsState extends State<_Builds> with AutomaticKeepAliveClientMixin {
                         labelText: 'Что нового',
                         hintText: 'Покажется игрокам в списке обновлений')),
                 const SizedBox(height: 14),
+                if (external)
+                  ListenableBuilder(
+                      listenable: Listenable.merge([version, link]),
+                      builder: (context, _) => Align(
+                          alignment: Alignment.centerLeft,
+                          child: KpButton(
+                              linking ? 'Проверяем…' : 'Добавить сборку по ссылке',
+                              onTap: linking ||
+                                      exe == null ||
+                                      version.text.trim().isEmpty ||
+                                      !link.text.trim().startsWith('https://')
+                                  ? null
+                                  : addLink)))
+                else
                 ListenableBuilder(
                     listenable: Listenable.merge([up, version]),
                     builder: (context, _) => Align(
@@ -961,6 +1043,7 @@ class _BuildCard extends StatelessWidget {
         const Padding(
             padding: EdgeInsets.only(bottom: 8),
             child: LinearProgressIndicator(minHeight: 4)),
+      if (item.externalUrl.isNotEmpty) row('Хранится', item.externalUrl),
       row('Файл запуска', item.executable),
       if (exe != null) row('Программа', '${exe['arch'] ?? ''}, ${exe['subsystem'] == 'gui' ? 'оконная' : exe['subsystem']}'),
       if (archive != null) row('Архив', '${archive['files']} файлов, ${formatBytes(archive['unpacked'] as num? ?? 0)} после распаковки'),
@@ -972,6 +1055,7 @@ class _BuildCard extends StatelessWidget {
               : 'чисто',
           'infected' => 'угрозы: ${(av['found'] as List?)?.join(', ')}',
           'unavailable' => 'в очереди, проверка скоро',
+          'skipped' => 'не проверялся: сборка по внешней ссылке, её проверит модератор',
           _ => 'ошибка проверки'
         }),
       row('Keep Pixel SDK', item.sdk ? 'найден' : 'не найден. Оверлей и друзья в лаунчере работают и без него'),

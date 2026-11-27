@@ -63,6 +63,41 @@ void main() {
             ];
           }
           if (r.url.path == '/license/check') data = {'success': true};
+          const lobbyId = '0d7e6f5a-1111-4111-8111-111111111111';
+          if (r.url.path == '/games/7/lobbies' && r.method == 'POST') {
+            data = {
+              ...jsonDecode(r.body) as Map,
+              'id': lobbyId,
+              'players': 1,
+              'relay': {'host': 'relay.example', 'port': 27900},
+              'ticket': 'host-ticket'
+            };
+          }
+          if (r.url.path == '/games/7/lobbies' && r.method == 'GET') {
+            data = [
+              {'id': lobbyId, 'friend': true}
+            ];
+          }
+          if (r.url.path == '/lobbies/$lobbyId/join') {
+            return http.Response(
+                jsonEncode({'code': 'lobby_full', 'message': 'full'}), 409,
+                headers: {'content-type': 'application/json'});
+          }
+          if (r.url.path == '/lobbies/$lobbyId' && r.method == 'DELETE') {
+            data = {};
+          }
+          if (r.url.path == '/friends') {
+            data = [
+              {
+                'global_id': 'friend-uuid',
+                'name': 'Friend',
+                'presence': 'in_game',
+                'game_id': 8,
+                'lobby_id': lobbyId,
+                'lobby_game_id': '7'
+              }
+            ];
+          }
           return http.Response(jsonEncode(data), 200,
               headers: {'content-type': 'application/json'});
         }));
@@ -208,5 +243,38 @@ void main() {
     }
     expect((await request('/session')).$1, 429);
     expect(calls, isEmpty);
+  });
+
+  test('lobbies go to the backend for this game and close when the game exits',
+      () async {
+    const id = '0d7e6f5a-1111-4111-8111-111111111111';
+    final made = await request('/lobbies',
+        method: 'POST',
+        body: {
+          'max_players': 8,
+          'map': 'L_PhysicsTest',
+          'name': 'Race',
+          'version': '0.3.0',
+          'visibility': 'friends'
+        });
+    expect(made.$1, 200);
+    expect(made.$2['data']['ticket'], 'host-ticket');
+    expect(calls.last.url.path, '/games/7/lobbies');
+    expect(jsonEncode(calls.last.body), isNot(contains('game_id')));
+    expect((await request('/lobbies', method: 'POST', body: {'game_id': 9})).$1,
+        400);
+    expect((await request('/lobbies')).$2['data'][0]['id'], id);
+    final full = await request('/lobbies/$id/join',
+        method: 'POST', body: {'version': '0.3.0'});
+    expect(full.$1, 409);
+    expect(full.$2['error']['code'], 'lobby_full');
+    expect((await request('/friends')).$2['data'][0]['lobby_id'], id);
+    final features = (await request('/session')).$2['data']['features'];
+    expect(features['lobbies'], true);
+    expect(features['relay'], true);
+    host.revoke('7');
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(calls.any((c) => c.method == 'DELETE' && c.url.path == '/lobbies/$id'),
+        isTrue);
   });
 }

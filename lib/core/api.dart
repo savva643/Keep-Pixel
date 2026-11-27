@@ -588,6 +588,33 @@ class PixelApi extends ChangeNotifier {
           authenticated: true) as Map)['success'] ==
       true;
 
+  // ---- Keep Pixel Net: multiplayer lobbies, called by games through the SDK ----
+
+  Future<Map<String, dynamic>> createLobby(
+          String gameId, Map<String, dynamic> lobby) async =>
+      Map<String, dynamic>.from(await _call(apiUrl, 'games/$gameId/lobbies',
+          method: 'POST', body: lobby, authenticated: true) as Map);
+
+  Future<Map<String, dynamic>> lobbyHeartbeat(
+          String lobbyId, Map<String, dynamic> state) async =>
+      Map<String, dynamic>.from(await _call(
+          apiUrl, 'lobbies/$lobbyId/heartbeat',
+          method: 'POST', body: state, authenticated: true) as Map);
+
+  Future<void> deleteLobby(String lobbyId) =>
+      _call(apiUrl, 'lobbies/$lobbyId', method: 'DELETE', authenticated: true);
+
+  Future<List<Map<String, dynamic>>> lobbies(String gameId) async =>
+      ((await _call(apiUrl, 'games/$gameId/lobbies', authenticated: true))
+              as List)
+          .map((l) => Map<String, dynamic>.from(l as Map))
+          .toList();
+
+  Future<Map<String, dynamic>> joinLobby(
+          String lobbyId, Map<String, dynamic> body) async =>
+      Map<String, dynamic>.from(await _call(apiUrl, 'lobbies/$lobbyId/join',
+          method: 'POST', body: body, authenticated: true) as Map);
+
   // ---- Developer cabinet: storefront, builds, publishing (see developer.dart) ----
 
   Future<DeveloperAccount> developerAccount() async => DeveloperAccount.fromJson(
@@ -640,6 +667,13 @@ class PixelApi extends ChangeNotifier {
           String gameId, Map<String, dynamic> build) async =>
       Map<String, dynamic>.from(await _call(apiUrl, 'dev/games/$gameId/builds',
           method: 'POST', body: build, authenticated: true) as Map);
+
+  /// A build kept at the developer's own HTTPS link (nothing uploaded).
+  Future<DevGame> addExternalBuild(
+          String gameId, Map<String, dynamic> build) async =>
+      DevGame(Map<String, dynamic>.from(await _call(
+          apiUrl, 'dev/games/$gameId/builds/external',
+          method: 'POST', body: build, authenticated: true) as Map));
 
   Future<DevBuild> buildState(String buildId) async => DevBuild(
       Map<String, dynamic>.from(

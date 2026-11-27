@@ -10,8 +10,11 @@ import 'models.dart';
 class _GameSession {
   final int id, generation;
   final String gameId, title, secret;
-  int active = 0, requests = 0;
-  DateTime window = DateTime.now();
+  int active = 0, requests = 0, lobbyCalls = 0;
+  DateTime window = DateTime.now(), lobbyWindow = DateTime.now();
+
+  /// The lobby this game hosts: closed when the game exits.
+  String? lobbyId;
   _GameSession(this.id, this.gameId, this.title, this.secret, this.generation);
 }
 
@@ -150,6 +153,8 @@ class GameSdkHost {
               'license': true,
               'presence': true,
               'overlay': overlay.supported,
+              'lobbies': true,
+              'relay': true,
               'invites': false,
               'achievements': false,
               'cloud_saves': false
@@ -174,7 +179,10 @@ class GameSdkHost {
                     'avatar': f.avatar,
                     'presence': f.status,
                     'game_id': f.gameId == null ? 0 : gameKey(f.gameId!),
-                    'game_title': f.gameTitle
+                    'game_title': f.gameTitle,
+                    // Only lobbies of this very game can be joined from it.
+                    'lobby_id':
+                        f.lobbyGameId == session!.gameId ? f.lobbyId : null
                   })
               .toList();
         case 'GET /v1/license':
@@ -197,9 +205,49 @@ class GameSdkHost {
           }
           await overlay.request(session.id, body['visible'] as bool);
           data = {'visible': body['visible']};
+        case 'POST /v1/lobbies':
+          _lobbyLimit(session);
+          const allowed = {'max_players', 'map', 'name', 'version', 'visibility'};
+          if (body.keys.any((k) => !allowed.contains(k))) {
+            throw const FormatException('Unknown lobby field');
+          }
+          final lobby = await api.createLobby(session.gameId, body);
+          final previous = session.lobbyId;
+          session.lobbyId = '${lobby['id']}';
+          if (previous != null && previous != session.lobbyId) {
+            unawaited(api.deleteLobby(previous).catchError((_) {}));
+          }
+          data = lobby;
+        case 'GET /v1/lobbies':
+          data = await api.lobbies(session.gameId);
         default:
-          throw const ApiError('SDK operation not supported',
-              code: 'not_found', status: 404);
+          final m = RegExp(r'^/v1/lobbies/([0-9a-fA-F-]{36})(/heartbeat|/join)?$')
+              .firstMatch(request.uri.path);
+          final id = m?.group(1), action = m?.group(2) ?? '';
+          if (id == null) {
+            throw const ApiError('SDK operation not supported',
+                code: 'not_found', status: 404);
+          }
+          switch ('${request.method} $action') {
+            case 'POST /heartbeat':
+              if (body.keys.any((k) => k != 'players' && k != 'status')) {
+                throw const FormatException('Use players and status');
+              }
+              data = await api.lobbyHeartbeat(id, body);
+            case 'DELETE ':
+              await api.deleteLobby(id);
+              if (session.lobbyId == id) session.lobbyId = null;
+              data = <String, dynamic>{};
+            case 'POST /join':
+              _lobbyLimit(session);
+              if (body.keys.any((k) => k != 'version')) {
+                throw const FormatException('Use version');
+              }
+              data = await api.joinLobby(id, body);
+            default:
+              throw const ApiError('SDK operation not supported',
+                  code: 'not_found', status: 404);
+          }
       }
       // An in-flight response from an old account must never reach the game.
       if (_sessions[session.id] != session ||
@@ -259,7 +307,27 @@ class GameSdkHost {
     }
   }
 
-  void revoke(String gameId) => _sessions.remove(gameKey(gameId));
+  /// Lobby create/join: 10 per minute per game, on top of the SDK limit.
+  void _lobbyLimit(_GameSession session) {
+    final now = DateTime.now();
+    if (now.difference(session.lobbyWindow).inSeconds >= 60) {
+      session.lobbyWindow = now;
+      session.lobbyCalls = 0;
+    }
+    if (++session.lobbyCalls > 10) {
+      throw const ApiError('Lobby rate limit exceeded',
+          code: 'rate_limited', status: 429);
+    }
+  }
+
+  /// The game exited: its key stops working and the lobby it hosted closes.
+  void revoke(String gameId) {
+    final session = _sessions.remove(gameKey(gameId));
+    final lobby = session?.lobbyId;
+    if (lobby != null && api.signedIn) {
+      unawaited(api.deleteLobby(lobby).catchError((_) {}));
+    }
+  }
   void dispose() {
     _disposed = true;
     api.removeListener(_sessionChanged);

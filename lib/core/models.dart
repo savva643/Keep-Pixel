@@ -104,6 +104,9 @@ String? _gameId(dynamic value) {
 
 class PixelFriend {
   final String? gameId;
+
+  /// An open lobby the friend hosts, and its game (Keep Pixel Net).
+  final String? lobbyId, lobbyGameId;
   final String gameTitle;
   final String id,
       relationId,
@@ -117,6 +120,8 @@ class PixelFriend {
       {required this.id,
       this.gameId,
       this.gameTitle = '',
+      this.lobbyId,
+      this.lobbyGameId,
       this.relationId = '',
       this.name = 'Игрок',
       this.username = '',
@@ -128,6 +133,9 @@ class PixelFriend {
         id: '${j['global_id'] ?? j['friend_id'] ?? ''}',
         gameId: _gameId(j['game_id']),
         gameTitle: '${j['game_title'] ?? ''}',
+        lobbyId: j['lobby_id'] is String ? j['lobby_id'] as String : null,
+        lobbyGameId:
+            j['lobby_game_id'] == null ? null : '${j['lobby_game_id']}',
         relationId: '${j['relation_id'] ?? j['id'] ?? ''}',
         name: '${j['name'] ?? 'Игрок'}',
         username: '${j['username'] ?? ''}',
