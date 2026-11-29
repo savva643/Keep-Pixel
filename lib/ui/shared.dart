@@ -1,6 +1,7 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../core/models.dart';
 import 'style.dart';
 
 export 'style.dart';
@@ -55,6 +56,37 @@ class Artwork extends StatelessWidget {
         fadeInDuration: const Duration(milliseconds: 150),
         errorWidget: (_, __, ___) => placeholder(),
         placeholder: (_, __) => placeholder());
+  }
+}
+
+/// The game's transparent logo, fitted inside [width]×[height] and aligned to
+/// the left. Falls back to the title while it loads or when it is missing.
+class GameLogo extends StatelessWidget {
+  final Game game;
+  final double width, height;
+  const GameLogo(this.game,
+      {super.key, required this.width, required this.height});
+  @override
+  Widget build(BuildContext context) {
+    Widget title() => Text(game.title,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+            fontSize: height > 120 ? 40 : 28,
+            fontWeight: FontWeight.w900,
+            letterSpacing: -1,
+            height: 1.08));
+    final uri = Uri.tryParse(game.logo);
+    if (uri == null || !['http', 'https'].contains(uri.scheme)) return title();
+    return ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: width, maxHeight: height),
+        child: CachedNetworkImage(
+            imageUrl: game.logo,
+            fit: BoxFit.contain,
+            alignment: Alignment.bottomLeft,
+            fadeInDuration: const Duration(milliseconds: 150),
+            errorWidget: (_, __, ___) => title(),
+            placeholder: (_, __) => SizedBox(height: height)));
   }
 }
 

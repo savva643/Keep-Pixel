@@ -120,7 +120,9 @@ class _CatalogPageState extends State<CatalogPage> {
           downloads: widget.downloads);
 
   Widget _catalog(List<Game> visible, Game? hero, double width) {
-    final rest = visible.where((g) => g != hero).toList();
+    // With several games the focus one stays in the grid too, so the count
+    // above matches the cards; a lone game is shown once, with a note.
+    final rest = visible.length == 1 && hero != null ? const <Game>[] : visible;
     final browsing = filter != 0 || search.text.isNotEmpty;
     final controls = browsing || games.length > 3;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -407,14 +409,19 @@ class _Hero extends StatelessWidget {
                                     ? 'В ФОКУСЕ'
                                     : 'СКОРО В KEEP PIXEL'),
                                 const SizedBox(height: 16),
-                                Text(game.title,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                        fontSize: compact ? 28 : 42,
-                                        fontWeight: FontWeight.w900,
-                                        letterSpacing: compact ? -.8 : -1.4,
-                                        height: 1.08)),
+                                if (game.logo.isNotEmpty)
+                                  GameLogo(game,
+                                      width: compact ? 300 : 460,
+                                      height: compact ? 90 : 130)
+                                else
+                                  Text(game.title,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                          fontSize: compact ? 28 : 42,
+                                          fontWeight: FontWeight.w900,
+                                          letterSpacing: compact ? -.8 : -1.4,
+                                          height: 1.08)),
                                 const SizedBox(height: 12),
                                 Text(game.description,
                                     maxLines: 3,

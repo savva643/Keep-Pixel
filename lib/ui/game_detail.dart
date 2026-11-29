@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../core/api.dart';
 import '../core/downloads.dart';
 import '../core/models.dart';
@@ -99,7 +100,7 @@ class GameDetail extends StatefulWidget {
 class _GameDetailState extends State<GameDetail> {
   late Game game;
   bool owned = false, loading = true, busy = false;
-  String? error;
+  String? error, claimError;
   @override
   void initState() {
     super.initState();
@@ -137,7 +138,10 @@ class _GameDetailState extends State<GameDetail> {
     if (busy) return;
     if (!widget.api.signedIn && !await showLogin(context, widget.api)) return;
     if (!mounted) return;
-    setState(() => busy = true);
+    setState(() {
+      busy = true;
+      claimError = null;
+    });
     try {
       await widget.api.claim(game.id);
       if (mounted) {
@@ -146,7 +150,8 @@ class _GameDetailState extends State<GameDetail> {
       }
       widget.onChanged();
     } catch (e) {
-      if (mounted) notice(context, '$e');
+      // Shown under the button: a snackbar is easy to miss.
+      if (mounted) setState(() => claimError = '$e');
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -338,10 +343,17 @@ class _GameDetailState extends State<GameDetail> {
               : 'Игра в библиотеке. Разработчик ещё не опубликовал установочный файл.',
           style: const TextStyle(color: muted, height: 1.6)));
     } else if (game.price == 0) {
-      children.add(_BigButton(
-          label: busy ? 'Добавление…' : 'Добавить в библиотеку',
-          icon: Icons.add_rounded,
-          onTap: busy ? null : claim));
+      children.addAll([
+        _BigButton(
+            label: busy ? 'Добавление…' : 'Добавить в библиотеку',
+            icon: Icons.add_rounded,
+            onTap: busy ? null : claim),
+        if (claimError != null)
+          Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Text(claimError!,
+                  style: const TextStyle(color: Kp.error, height: 1.5))),
+      ]);
     } else {
       children.add(const Text(
           'Продажи пока не открыты. Покупка появится после подключения оплаты.',
@@ -355,6 +367,8 @@ class _GameDetailState extends State<GameDetail> {
             child: Text(owned ? 'В библиотеке' : game.priceLabel,
                 style: const TextStyle(
                     fontSize: 20, fontWeight: FontWeight.w800))),
+        if (game.released && game.beta) const Tag('Бета'),
+        if (owned) const SizedBox(width: 8),
         if (owned)
           const Icon(Icons.check_circle_rounded, color: Kp.online, size: 22),
       ]),
@@ -550,6 +564,21 @@ class _GameDetailState extends State<GameDetail> {
       const Text('Сведения',
           style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
       const SizedBox(height: 10),
+      if (game.studioAvatar.isNotEmpty && game.company.isNotEmpty)
+        Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Row(children: [
+              ClipRRect(
+                  borderRadius: Kp.r10,
+                  child: SizedBox.square(
+                      dimension: 40,
+                      child: Artwork(game.studioAvatar, label: game.company))),
+              const SizedBox(width: 12),
+              Expanded(
+                  child: Text(game.company,
+                      style: const TextStyle(
+                          fontSize: 15, fontWeight: FontWeight.w700))),
+            ])),
       for (final (label, value) in rows)
         Padding(
             padding: const EdgeInsets.symmetric(vertical: 6),
@@ -671,28 +700,26 @@ class _Hero extends StatelessWidget {
                         child: Row(
                             crossAxisAlignment: CrossAxisAlignment.end,
                             children: [
-                              if (wide && game.cover.isNotEmpty) ...[
-                                ClipRRect(
-                                    borderRadius: Kp.r20,
-                                    child: SizedBox.square(
-                                        dimension: 112,
-                                        child: Artwork(game.cover,
-                                            label: game.title))),
-                                const SizedBox(width: 20),
-                              ],
                               Expanded(
                                   child: Column(
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       children: [
-                                    Text(game.title,
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                            fontSize: wide ? 40 : 28,
-                                            fontWeight: FontWeight.w800,
-                                            letterSpacing: -1,
-                                            height: 1.1)),
+                                    // The hero art carries no text: the app
+                                    // places the logo (or the title) itself.
+                                    if (game.logo.isNotEmpty)
+                                      GameLogo(game,
+                                          height: wide ? 150 : 96,
+                                          width: wide ? 520 : 300)
+                                    else
+                                      Text(game.title,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                              fontSize: wide ? 40 : 28,
+                                              fontWeight: FontWeight.w800,
+                                              letterSpacing: -1,
+                                              height: 1.1)),
                                     const SizedBox(height: 12),
                                     Wrap(spacing: 8, runSpacing: 8, children: [
                                       if (game.genre.isNotEmpty)
@@ -931,41 +958,82 @@ class _Viewer extends StatefulWidget {
 class _ViewerState extends State<_Viewer> {
   late final pages = PageController(initialPage: widget.start);
   late int index = widget.start;
+  final focus = FocusNode();
   @override
   void dispose() {
     pages.dispose();
+    focus.dispose();
     super.dispose();
   }
 
+  void _go(int step) {
+    final n = widget.media.length;
+    if (n < 2) return;
+    pages.animateToPage(((index + step) % n + n) % n,
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic);
+  }
+
+  void _close() => Navigator.of(context).maybePop();
+
   @override
-  Widget build(BuildContext context) => Stack(children: [
-        PageView.builder(
-            controller: pages,
-            itemCount: widget.media.length,
-            onPageChanged: (i) => setState(() => index = i),
-            itemBuilder: (context, i) => InteractiveViewer(
-                maxScale: 4,
-                child: Center(
-                    child: AspectRatio(
-                        aspectRatio: 16 / 9,
-                        child: Artwork(widget.media[i].image))))),
-        Positioned(
-            top: 16,
-            right: 16,
-            child: SafeArea(
-                child: IconButton.filledTonal(
-                    tooltip: 'Закрыть',
-                    onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.close_rounded)))),
-        if (widget.media.length > 1)
-          Positioned(
-              bottom: 24,
-              left: 0,
-              right: 0,
-              child: Center(
-                  child: Text('${index + 1} / ${widget.media.length}',
-                      style: const TextStyle(fontWeight: FontWeight.w700)))),
-      ]);
+  Widget build(BuildContext context) {
+    final many = widget.media.length > 1;
+    return CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.arrowLeft): () => _go(-1),
+          const SingleActivator(LogicalKeyboardKey.arrowRight): () => _go(1),
+          const SingleActivator(LogicalKeyboardKey.escape): _close,
+        },
+        child: Focus(
+            focusNode: focus,
+            autofocus: true,
+            child: Stack(children: [
+              PageView.builder(
+                  controller: pages,
+                  itemCount: widget.media.length,
+                  onPageChanged: (i) => setState(() => index = i),
+                  // A click on the dark space around the picture closes it.
+                  itemBuilder: (context, i) => GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: _close,
+                      child: Padding(
+                          padding: const EdgeInsets.fromLTRB(80, 72, 80, 56),
+                          child: Center(
+                              child: AspectRatio(
+                                  aspectRatio: 16 / 9,
+                                  child: GestureDetector(
+                                      onTap: () {},
+                                      child: InteractiveViewer(
+                                          maxScale: 4,
+                                          child: Artwork(
+                                              widget.media[i].image)))))))),
+              if (many) ...[
+                _Arrow(left: true, visible: true, onTap: () => _go(-1)),
+                _Arrow(left: false, visible: true, onTap: () => _go(1)),
+              ],
+              // Below the window buttons, which stay on top of every page.
+              Positioned(
+                  top: 68,
+                  right: 20,
+                  child: SafeArea(
+                      child: IconButton.filledTonal(
+                          tooltip: 'Закрыть (Esc)',
+                          onPressed: _close,
+                          icon: const Icon(Icons.close_rounded)))),
+              if (many)
+                Positioned(
+                    bottom: 20,
+                    left: 0,
+                    right: 0,
+                    child: IgnorePointer(
+                        child: Center(
+                            child: Text(
+                                '${index + 1} / ${widget.media.length}',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w700))))),
+            ])));
+  }
 }
 
 class _Requirements extends StatefulWidget {

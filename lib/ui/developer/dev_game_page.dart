@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:archive/archive_io.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -49,21 +50,41 @@ class _DevGamePageState extends State<DevGamePage> {
     if (!uploader.running) load();
   }
 
+  /// What moderation can change while the page is open.
+  static String _state(DevGame g) => [
+        g.status,
+        g.storeStatus,
+        for (final b in g.builds) '${b.id}:${b.status}',
+      ].join('|');
+
   Future<void> load() async {
+    poll?.cancel();
     try {
       final g = await widget.api.developerGame(widget.gameId);
       if (!mounted) return;
+      final before = game;
       setState(() {
         game = g;
         error = null;
       });
-      // Builds being checked change on their own: look again shortly.
-      poll?.cancel();
-      if (g.builds.any((b) => b.status == 'scanning')) {
-        poll = Timer(const Duration(seconds: 8), load);
+      if (before != null && _state(before) != _state(g)) {
+        final last = g.history.isNotEmpty ? g.history.first : null;
+        notice(
+            context,
+            last == null
+                ? 'Статус игры обновился'
+                : 'Обновление: ${historyText[last['action']] ?? last['action']}');
       }
     } catch (e) {
-      if (mounted) setState(() => error = '$e');
+      if (mounted && game == null) setState(() => error = '$e');
+    } finally {
+      // Checks and moderation change the game on their own: look again
+      // often while a build is scanned, calmly otherwise.
+      if (mounted) {
+        final scanning =
+            game?.builds.any((b) => b.status == 'scanning') ?? false;
+        poll = Timer(Duration(seconds: scanning ? 6 : 15), load);
+      }
     }
   }
 
@@ -603,13 +624,14 @@ class _MediaState extends State<_Media> {
       .page.widget.api
       .updateDeveloperGame(widget.game.id, {'screenshots': shots}));
 
-  Widget slot(String kind, String title, String hint, String url, double ratio) =>
+  Widget slot(String kind, String title, String hint, String url, double ratio,
+          {bool contain = false}) =>
       DevSection(title: title, subtitle: hint, children: [
         Align(
             alignment: Alignment.centerLeft,
             child: ConstrainedBox(
                 constraints:
-                    BoxConstraints(maxWidth: ratio < 1 ? 220 : 640),
+                    BoxConstraints(maxWidth: ratio <= 1 ? 220 : contain ? 420 : 640),
                 child: AspectRatio(
                     aspectRatio: ratio,
                     child: ClipRRect(
@@ -619,7 +641,22 @@ class _MediaState extends State<_Media> {
                                 color: Kp.raised,
                                 child: const Icon(Icons.image_outlined,
                                     color: Kp.muted, size: 36))
-                            : Artwork(url, label: widget.game.title))))),
+                            : contain
+                                // A logo is seen over the hero it will sit on.
+                                ? Stack(fit: StackFit.expand, children: [
+                                    if (widget.game.banner.isNotEmpty)
+                                      Artwork(widget.game.banner,
+                                          label: widget.game.title)
+                                    else
+                                      const ColoredBox(color: Kp.raised),
+                                    const ColoredBox(color: Color(0x66000000)),
+                                    Padding(
+                                        padding: const EdgeInsets.all(16),
+                                        child: CachedNetworkImage(
+                                            imageUrl: url,
+                                            fit: BoxFit.contain)),
+                                  ])
+                                : Artwork(url, label: widget.game.title))))),
         const SizedBox(height: 12),
         Align(
             alignment: Alignment.centerLeft,
@@ -643,7 +680,11 @@ class _MediaState extends State<_Media> {
     return KpPage(maxWidth: 900, children: [
       slot('cover', 'Обложка', 'Вертикальная 3:4, например 600×800. Показывается в библиотеке и магазине.', g.cover, 3 / 4),
       const SizedBox(height: 14),
-      slot('banner', 'Баннер', 'Широкая картинка 1920×620 для шапки страницы игры.', g.banner, 1920 / 620),
+      slot('banner', 'Шапка (герой)', 'Широкая картинка 1920×620 без текста и логотипа: название, кнопки и бейджи клиент размещает сам. Важное держите в центре, края обрезаются на узком окне.', g.banner, 1920 / 620),
+      const SizedBox(height: 14),
+      slot('logo', 'Логотип', 'PNG или WebP с прозрачным фоном, до 1280×720, без подложки. Ставится поверх шапки вместо названия.', g.logo, 16 / 9, contain: true),
+      const SizedBox(height: 14),
+      slot('icon', 'Иконка', 'Квадрат 512×512. Списки, трей, оверлей и кабинет.', g.icon, 1),
       const SizedBox(height: 14),
       DevSection(
           title: 'Скриншоты',

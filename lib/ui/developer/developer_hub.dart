@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import '../../core/api.dart';
 import '../../core/developer.dart';
@@ -19,23 +21,58 @@ class _DeveloperHubState extends State<DeveloperHub> {
   DeveloperAccount? account;
   List<DevGame> games = const [];
   String? error;
-  bool loading = true;
+  bool loading = true, avatarBusy = false;
+  Timer? refresh;
 
   @override
   void initState() {
     super.initState();
     load();
+    // Moderation decisions arrive on their own: keep the list current.
+    refresh = Timer.periodic(const Duration(seconds: 20), (_) {
+      if (mounted && !loading && account?.registered == true) load(quiet: true);
+    });
   }
 
-  Future<void> load() async {
+  @override
+  void dispose() {
+    refresh?.cancel();
+    super.dispose();
+  }
+
+  Future<void> pickAvatar() async {
+    final picked = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const ['png', 'jpg', 'jpeg', 'webp', 'gif'],
+        withData: true);
+    final bytes = picked?.files.single.bytes;
+    if (bytes == null) return;
+    if (bytes.length > 4 * 1024 * 1024) {
+      if (mounted) notice(context, 'Картинка больше 4 МБ');
+      return;
+    }
+    setState(() => avatarBusy = true);
+    try {
+      final a = await widget.api.uploadDeveloperAvatar(bytes);
+      if (mounted) setState(() => account = a);
+    } catch (e) {
+      if (mounted) notice(context, '$e');
+    } finally {
+      if (mounted) setState(() => avatarBusy = false);
+    }
+  }
+
+  Future<void> load({bool quiet = false}) async {
     if (!widget.api.signedIn) {
       setState(() => loading = false);
       return;
     }
-    setState(() {
-      loading = true;
-      error = null;
-    });
+    if (!quiet) {
+      setState(() {
+        loading = true;
+        error = null;
+      });
+    }
     try {
       final a = await widget.api.developerAccount();
       final g = a.registered && !a.blocked
@@ -48,9 +85,9 @@ class _DeveloperHubState extends State<DeveloperHub> {
         });
       }
     } catch (e) {
-      if (mounted) setState(() => error = '$e');
+      if (mounted && !quiet) setState(() => error = '$e');
     } finally {
-      if (mounted) setState(() => loading = false);
+      if (mounted && !quiet) setState(() => loading = false);
     }
   }
 
@@ -136,7 +173,12 @@ class _DeveloperHubState extends State<DeveloperHub> {
     return RefreshIndicator(
         onRefresh: load,
         child: KpPage(title: 'Кабинет разработчика', children: [
-          _Header(account: a, onEdit: editProfile, onNew: newGame),
+          _Header(
+              account: a,
+              onEdit: editProfile,
+              onNew: newGame,
+              onAvatar: avatarBusy ? null : pickAvatar,
+              avatarBusy: avatarBusy),
           const SizedBox(height: 18),
           if (games.isEmpty)
             KpPanel(
@@ -211,8 +253,14 @@ class _DeveloperHubState extends State<DeveloperHub> {
 class _Header extends StatelessWidget {
   final DeveloperAccount account;
   final VoidCallback onEdit, onNew;
+  final VoidCallback? onAvatar;
+  final bool avatarBusy;
   const _Header(
-      {required this.account, required this.onEdit, required this.onNew});
+      {required this.account,
+      required this.onEdit,
+      required this.onNew,
+      required this.onAvatar,
+      required this.avatarBusy});
   @override
   Widget build(BuildContext context) => KpPanel(
       child: Wrap(
@@ -222,12 +270,40 @@ class _Header extends StatelessWidget {
           alignment: WrapAlignment.spaceBetween,
           children: [
             Row(mainAxisSize: MainAxisSize.min, children: [
-              Container(
-                  width: 48,
-                  height: 48,
-                  decoration: const BoxDecoration(
-                      gradient: Kp.gradient, borderRadius: Kp.r14),
-                  child: const Icon(Icons.code_rounded, color: Colors.white)),
+              // The studio's picture: shown in the store next to its games.
+              Tooltip(
+                  message: account.avatar.isEmpty
+                      ? 'Загрузить фото студии'
+                      : 'Заменить фото студии',
+                  child: Hovered(
+                      onTap: onAvatar,
+                      builder: (context, hover) => SizedBox.square(
+                          dimension: 64,
+                          child: ClipRRect(
+                              borderRadius: Kp.r14,
+                              child: Stack(fit: StackFit.expand, children: [
+                                if (account.avatar.isNotEmpty)
+                                  Artwork(account.avatar, label: account.name)
+                                else
+                                  const DecoratedBox(
+                                      decoration:
+                                          BoxDecoration(gradient: Kp.gradient),
+                                      child: Icon(Icons.add_a_photo_rounded,
+                                          color: Colors.white)),
+                                if (hover || avatarBusy)
+                                  ColoredBox(
+                                      color: Colors.black54,
+                                      child: Center(
+                                          child: avatarBusy
+                                              ? const SizedBox.square(
+                                                  dimension: 20,
+                                                  child:
+                                                      CircularProgressIndicator(
+                                                          strokeWidth: 2))
+                                              : const Icon(
+                                                  Icons.photo_camera_rounded,
+                                                  color: Colors.white))),
+                              ]))))),
               const SizedBox(width: 14),
               ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 360),
@@ -278,9 +354,11 @@ class _GameRow extends StatelessWidget {
               ClipRRect(
                   borderRadius: Kp.r10,
                   child: SizedBox(
-                      width: 54,
-                      height: 72,
-                      child: Artwork(game.cover, label: game.title))),
+                      width: 64,
+                      height: 64,
+                      child: Artwork(
+                          game.icon.isNotEmpty ? game.icon : game.cover,
+                          label: game.title))),
               const SizedBox(width: 14),
               Expanded(
                   child: Column(

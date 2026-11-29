@@ -63,10 +63,26 @@ class Game {
 
   /// Early access: playable, but the developer marks it as a beta.
   bool get beta => metadata['early_access'] == true;
+
+  /// Transparent logo drawn over the hero instead of the title text.
+  String get logo => _text(metadata['logo']);
+
+  /// Square icon for lists, the tray and the overlay; the cover if none.
+  String get icon =>
+      _text(metadata['icon']).isNotEmpty ? _text(metadata['icon']) : cover;
+
+  /// The studio's picture next to the developer's name.
+  String get studioAvatar => _text(metadata['studio_avatar']);
+  static String _text(Object? v) => v is String ? v.trim() : '';
+
+  // The beta badge sits next to the price, so the label stays plain.
   String get priceLabel => !released
       ? 'В разработке'
-      : '${price < 0 ? 'Цена пока не указана' : price == 0 ? 'Бесплатно' : '${price.toStringAsFixed(price == price.roundToDouble() ? 0 : 2)} ₽'}'
-          '${beta ? ' · бета' : ''}';
+      : price < 0
+          ? 'Цена пока не указана'
+          : price == 0
+              ? 'Бесплатно'
+              : '${price.toStringAsFixed(price == price.roundToDouble() ? 0 : 2)} ₽';
 }
 
 class PixelProfile {

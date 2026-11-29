@@ -26,6 +26,7 @@ class DeveloperAccount {
         chunkSize: (limits['chunk_size'] as num?)?.toInt() ?? 8 << 20);
   }
   bool get registered => profile != null;
+  String get avatar => '${profile?['avatar'] ?? ''}';
   bool get blocked => profile?['status'] == 'blocked';
   String get name => '${profile?['studio'] ?? ''}'.isNotEmpty
       ? '${profile!['studio']}'
@@ -48,6 +49,8 @@ class DevGame {
   String get ageRating => '${j['age_rating'] ?? ''}';
   String get cover => '${j['cover'] ?? ''}';
   String get banner => '${j['banner'] ?? ''}';
+  String get logo => '${j['logo'] ?? ''}';
+  String get icon => '${j['icon'] ?? ''}';
   String get trailer => '${j['trailer'] ?? ''}';
   bool get earlyAccess => j['early_access'] == true;
   String get status => '${j['status'] ?? 'draft'}';

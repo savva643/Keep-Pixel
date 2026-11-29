@@ -627,6 +627,12 @@ class PixelApi extends ChangeNotifier {
     return developerAccount();
   }
 
+  /// The studio's picture (PNG, JPEG, WebP or GIF up to 4 MB).
+  Future<DeveloperAccount> uploadDeveloperAvatar(Uint8List bytes) async {
+    await _sendBytes('POST', 'dev/me/avatar', bytes);
+    return developerAccount();
+  }
+
   Future<List<DevGame>> developerGames() async =>
       ((await _call(apiUrl, 'dev/games', authenticated: true)) as List)
           .map((g) => DevGame(Map<String, dynamic>.from(g as Map)))
