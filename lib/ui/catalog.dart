@@ -431,6 +431,8 @@ class _Hero extends StatelessWidget {
                                         WrapCrossAlignment.center,
                                     children: [
                                       KpButton('Об игре', onTap: onTap),
+                                      if (game.released && game.beta)
+                                        const Tag('Бета'),
                                       Text(game.priceLabel,
                                           style: const TextStyle(
                                               color: Kp.lilac,

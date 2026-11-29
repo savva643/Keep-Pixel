@@ -60,13 +60,13 @@ class Game {
   }
 
   bool get released => (metadata['release_status'] ?? 'released') == 'released';
+
+  /// Early access: playable, but the developer marks it as a beta.
+  bool get beta => metadata['early_access'] == true;
   String get priceLabel => !released
       ? 'В разработке'
-      : price < 0
-          ? 'Цена пока не указана'
-          : price == 0
-              ? 'Бесплатно'
-              : '${price.toStringAsFixed(price == price.roundToDouble() ? 0 : 2)} ₽';
+      : '${price < 0 ? 'Цена пока не указана' : price == 0 ? 'Бесплатно' : '${price.toStringAsFixed(price == price.roundToDouble() ? 0 : 2)} ₽'}'
+          '${beta ? ' · бета' : ''}';
 }
 
 class PixelProfile {

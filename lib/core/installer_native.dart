@@ -407,28 +407,36 @@ class GameInstaller {
         followRedirects: false));
     final cancel = _cancel = CancelToken();
     try {
-      // Resolve redirects once, then download with resume: a dropped
-      // connection continues from the bytes already on disk (HTTP Range).
-      var current = uri;
-      for (var redirects = 0;; redirects++) {
-        final head = await dio.headUri<void>(current,
-            cancelToken: cancel,
-            options: Options(
-                followRedirects: false,
-                validateStatus: (s) => s != null && s < 400));
-        final location = head.headers.value('location');
-        if (head.statusCode != null && head.statusCode! >= 300 && location != null) {
-          if (redirects >= 5) {
-            throw const FormatException('Слишком много перенаправлений загрузки');
+      // Every attempt starts from the manifest URL again: hosts like GitHub
+      // redirect to a signed link that expires in minutes, so a resume after
+      // a long break must not reuse an old redirect. Only HTTPS hops are taken.
+      Future<Uri> resolve() async {
+        var current = uri;
+        for (var redirects = 0;; redirects++) {
+          final head = await dio.headUri<void>(current,
+              cancelToken: cancel,
+              options: Options(
+                  followRedirects: false,
+                  validateStatus: (s) => s != null && s < 500));
+          final location = head.headers.value('location');
+          final code = head.statusCode ?? 0;
+          if (code >= 300 && code < 400 && location != null) {
+            if (redirects >= 5) {
+              throw const FormatException(
+                  'Слишком много перенаправлений загрузки');
+            }
+            current = current.resolve(location);
+            if (current.scheme != 'https' || current.userInfo.isNotEmpty) {
+              throw const FormatException(
+                  'Небезопасное перенаправление загрузки');
+            }
+            continue;
           }
-          current = current.resolve(location);
-          if (current.scheme != 'https' || current.userInfo.isNotEmpty) {
-            throw const FormatException('Небезопасное перенаправление загрузки');
-          }
-          continue;
+          // Some hosts refuse HEAD (403/405): the GET below shows the truth.
+          return current;
         }
-        break;
       }
+
       for (var attempt = 0;; attempt++) {
         final have = await archiveFile.exists() ? await archiveFile.length() : 0;
         if (have == size) break;
@@ -436,6 +444,7 @@ class GameInstaller {
           throw const FormatException('Размер архива превышает манифест');
         }
         try {
+          final current = await resolve();
           final response = await dio.downloadUri(current, archiveFile.path,
               cancelToken: cancel,
               fileAccessMode:

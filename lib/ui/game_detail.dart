@@ -701,6 +701,8 @@ class _Hero extends StatelessWidget {
                                         Tag(p),
                                       if (!game.released)
                                         const Tag('В разработке'),
+                                      if (game.released && game.beta)
+                                        const Tag('Бета'),
                                     ]),
                                   ])),
                             ]))))),

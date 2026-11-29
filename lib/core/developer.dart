@@ -49,6 +49,7 @@ class DevGame {
   String get cover => '${j['cover'] ?? ''}';
   String get banner => '${j['banner'] ?? ''}';
   String get trailer => '${j['trailer'] ?? ''}';
+  bool get earlyAccess => j['early_access'] == true;
   String get status => '${j['status'] ?? 'draft'}';
   String get storeStatus => '${j['store_status'] ?? 'none'}';
   String get publishMode => '${j['publish_mode'] ?? 'auto'}';

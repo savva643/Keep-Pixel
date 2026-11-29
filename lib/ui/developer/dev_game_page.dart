@@ -318,6 +318,7 @@ class _StorefrontState extends State<_Storefront>
             text: '${(g.requirements[t] as Map?)?[k] ?? ''}'),
   };
   late String genre = g.genre, age = g.ageRating, engine = g.engine;
+  late bool earlyAccess = g.earlyAccess;
   late List<Map<String, dynamic>> achievements = g.achievements;
   bool busy = false;
 
@@ -349,6 +350,7 @@ class _StorefrontState extends State<_Storefront>
               'genre': genre,
               'age_rating': age,
               'engine': engine,
+              'early_access': earlyAccess,
               'tags': split('tags'),
               'features': split('features'),
               'languages': split('languages'),
@@ -479,6 +481,17 @@ class _StorefrontState extends State<_Storefront>
                 (v) => age = v)),
         const SizedBox(height: 12),
         pick('Движок', engine, engines, (v) => engine = v),
+        Material(
+            type: MaterialType.transparency,
+            child: SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                value: earlyAccess,
+                onChanged: g.editable
+                    ? (v) => setState(() => earlyAccess = v)
+                    : null,
+                title: const Text('Бета (ранний доступ)'),
+                subtitle: const Text(
+                    'В магазине у игры будет бейдж «Бета»'))),
         const SizedBox(height: 12),
         text('tags', 'Метки', hint: 'Через запятую: гонки, футуризм, аркада'),
         text('features', 'Особенности',
