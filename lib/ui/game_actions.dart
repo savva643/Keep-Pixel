@@ -82,6 +82,37 @@ class GameActions {
     }
   }
 
+  /// Free games only: a purchase is never dropped from the account.
+  bool get canRemove => game.price == 0 && !downloads.isBusy(game);
+
+  Future<void> removeFromAccount() async {
+    final ok = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+                title: const Text('Убрать из аккаунта?'),
+                content: Text(installed
+                    ? '${game.title} пропадёт из библиотеки, файлы игры будут удалены с устройства. Вернуть её можно в магазине.'
+                    : '${game.title} пропадёт из библиотеки. Вернуть её можно в магазине.'),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(context, false),
+                      child: const Text('Отмена')),
+                  FilledButton(
+                      style: FilledButton.styleFrom(backgroundColor: Kp.error),
+                      onPressed: () => Navigator.pop(context, true),
+                      child: const Text('Убрать'))
+                ]));
+    if (ok != true) return;
+    try {
+      if (installed) await downloads.uninstall(game);
+      await api.unclaim(game.id);
+      _notice('${game.title} убрана из библиотеки');
+      onChanged();
+    } catch (e) {
+      _notice(e);
+    }
+  }
+
   Future<void> move() async {
     final folders = await downloads.factory().libraries();
     final current = downloads.locations[game.id];
@@ -181,6 +212,10 @@ class GameActions {
       if (installed && !busy)
         _Action(Icons.delete_outline_rounded, 'Удалить с устройства', uninstall,
             danger: true),
+      if (canRemove)
+        _Action(Icons.remove_circle_outline_rounded, 'Убрать из аккаунта…',
+            removeFromAccount,
+            danger: true),
       null,
       _Action(Icons.tune_rounded, 'Свойства…', properties),
     ];
@@ -207,7 +242,7 @@ class GameActions {
                               child: ClipRRect(
                                   borderRadius: Kp.r10,
                                   child:
-                                      Artwork(game.cover, label: game.title))),
+                                      Artwork(game.icon, label: game.title))),
                           const SizedBox(width: 12),
                           Expanded(
                               child: Text(game.title,
@@ -552,7 +587,7 @@ class _GamePropertiesState extends State<GameProperties> {
             dimension: 40,
             child: ClipRRect(
                 borderRadius: Kp.r10,
-                child: Artwork(game.cover, label: game.title))),
+                child: Artwork(game.icon, label: game.title))),
         const SizedBox(width: 10),
         Expanded(
             child: Text(game.title,
@@ -600,6 +635,29 @@ class _GamePropertiesState extends State<GameProperties> {
               const Text('Убрать из списка. Найти можно в фильтре «Скрытые»'),
           value: prefs.isHidden(game.id),
           onChanged: (_) => prefs.toggleHidden(game.id)),
+      if (a.canRemove) ...[
+        const SizedBox(height: 20),
+        const Text('Аккаунт', style: TextStyle(fontWeight: FontWeight.w700)),
+        const SizedBox(height: 6),
+        const Text(
+            'Бесплатную игру можно убрать из библиотеки и вернуть позже из магазина.',
+            style: TextStyle(color: muted, fontSize: 12, height: 1.5)),
+        const SizedBox(height: 10),
+        Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+                style: TextButton.styleFrom(foregroundColor: Kp.error),
+                onPressed: () async {
+                  final nav = Navigator.of(context);
+                  await a.removeFromAccount();
+                  if (mounted && !a.downloads.prefs.isHidden(game.id)) {
+                    // The dialog closes once the game is gone.
+                    nav.maybePop();
+                  }
+                },
+                icon: const Icon(Icons.remove_circle_outline_rounded, size: 18),
+                label: const Text('Убрать из аккаунта'))),
+      ],
     ];
   }
 

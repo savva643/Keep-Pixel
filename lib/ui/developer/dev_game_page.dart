@@ -106,8 +106,22 @@ class _DevGamePageState extends State<DevGamePage> {
         length: 5,
         child: Scaffold(
             appBar: AppBar(
-                title: Text(g?.title ?? 'Игра',
-                    maxLines: 1, overflow: TextOverflow.ellipsis),
+                // Once a logo is uploaded it stands in for the title.
+                title: g != null && g.logo.isNotEmpty
+                    ? Tooltip(
+                        message: g.title,
+                        child: ConstrainedBox(
+                            constraints: const BoxConstraints(
+                                maxHeight: 40, maxWidth: 240),
+                            child: CachedNetworkImage(
+                                imageUrl: g.logo,
+                                fit: BoxFit.contain,
+                                alignment: Alignment.centerLeft,
+                                errorWidget: (_, __, ___) => Text(g.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis))))
+                    : Text(g?.title ?? 'Игра',
+                        maxLines: 1, overflow: TextOverflow.ellipsis),
                 bottom: g == null
                     ? null
                     : const TabBar(isScrollable: true, tabAlignment: TabAlignment.start, tabs: [

@@ -217,16 +217,30 @@ class _LibraryPageState extends State<LibraryPage> {
     ];
     return SizedBox(
         height: 52,
-        child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-            itemCount: items.length,
-            separatorBuilder: (_, __) => const SizedBox(width: 6),
-            itemBuilder: (context, i) => Center(
-                child: KpChip(
-                    label: items[i].$2,
-                    selected: filter == items[i].$1,
-                    onTap: () => setState(() => filter = items[i].$1)))));
+        child: HorizontalScroll(
+            builder: (controller) => ListView.separated(
+                controller: controller,
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+                itemCount: items.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 6),
+                itemBuilder: (context, i) => Center(
+                    child: Builder(
+                        builder: (chip) => KpChip(
+                            label: items[i].$2,
+                            selected: filter == items[i].$1,
+                            onTap: () {
+                              setState(() => filter = items[i].$1);
+                              // A chip under the edge slides fully into view.
+                              Scrollable.ensureVisible(chip,
+                                  alignmentPolicy: ScrollPositionAlignmentPolicy
+                                      .keepVisibleAtEnd,
+                                  duration: Kp.motion);
+                              Scrollable.ensureVisible(chip,
+                                  alignmentPolicy: ScrollPositionAlignmentPolicy
+                                      .keepVisibleAtStart,
+                                  duration: Kp.motion);
+                            }))))));
   }
 
   Widget _sidebar(List<Game> list, {required bool wide}) {
@@ -276,7 +290,9 @@ class _LibraryPageState extends State<LibraryPage> {
         SliverToBoxAdapter(
             child: SizedBox(
                 height: 150,
-                child: ListView.separated(
+                child: HorizontalScroll(
+                    builder: (controller) => ListView.separated(
+                    controller: controller,
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     scrollDirection: Axis.horizontal,
                     itemCount: recent.take(8).length,
@@ -287,7 +303,7 @@ class _LibraryPageState extends State<LibraryPage> {
                             game: recent[i],
                             prefs: prefs,
                             actions: () => actionsFor(recent[i]),
-                            onTap: () => open(recent[i], wide: false)))))),
+                            onTap: () => open(recent[i], wide: false))))))),
       ],
       if (wide)
         SliverPadding(
@@ -467,7 +483,7 @@ class _GameTile extends StatelessWidget {
                           borderRadius: Kp.r10,
                           child: Opacity(
                               opacity: downloads.hasInstall(game) ? 1 : .55,
-                              child: Artwork(game.cover, label: game.title)))),
+                              child: Artwork(game.icon, label: game.title)))),
                   const SizedBox(width: 12),
                   Expanded(
                       child: Column(
@@ -618,7 +634,9 @@ class _LibraryHome extends StatelessWidget {
             const SizedBox(height: 14),
             SizedBox(
                 height: 190,
-                child: ListView.separated(
+                child: HorizontalScroll(
+                    builder: (controller) => ListView.separated(
+                    controller: controller,
                     scrollDirection: Axis.horizontal,
                     itemCount: shelf.length,
                     separatorBuilder: (_, __) => const SizedBox(width: 14),
@@ -628,7 +646,7 @@ class _LibraryHome extends StatelessWidget {
                             game: shelf[i],
                             prefs: prefs,
                             actions: () => actions(shelf[i]),
-                            onTap: () => onOpen(shelf[i]))))),
+                            onTap: () => onOpen(shelf[i])))))),
           ],
           if (playing.isNotEmpty) ...[
             const SizedBox(height: 28),
@@ -1057,16 +1075,22 @@ class _Hero extends StatelessWidget {
               left: wide ? 28 : 16,
               right: wide ? 28 : 16,
               bottom: 8,
-              child: Text(game.title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                      fontSize: wide ? 38 : 26,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -1,
-                      shadows: const [
-                        Shadow(color: Colors.black54, blurRadius: 16)
-                      ]))),
+              // The hero art carries no text: the logo, or the title.
+              child: game.logo.isNotEmpty
+                  ? Align(
+                      alignment: Alignment.bottomLeft,
+                      child: GameLogo(game,
+                          width: wide ? 460 : 280, height: wide ? 130 : 84))
+                  : Text(game.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          fontSize: wide ? 38 : 26,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -1,
+                          shadows: const [
+                            Shadow(color: Colors.black54, blurRadius: 16)
+                          ]))),
         ]));
   }
 }

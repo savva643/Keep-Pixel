@@ -444,6 +444,10 @@ class PixelApi extends ChangeNotifier {
   Future<void> claim(String id) async => _call(apiUrl, 'library/$id',
       method: 'POST', body: {}, authenticated: true);
 
+  /// Takes a free game off the account; it can be added again later.
+  Future<void> unclaim(String id) async =>
+      _call(apiUrl, 'library/$id', method: 'DELETE', authenticated: true);
+
   /// The last profile seen, shown at once while a fresh copy loads. It stays
   /// on this device only and is wiped when the player signs out.
   PixelProfile? cachedProfile;

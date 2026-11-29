@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 import 'package:archive/archive_io.dart';
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
@@ -397,7 +398,9 @@ class GameInstaller {
             ? library
             : config.main);
     await root.create(recursive: true);
-    final stage = await Directory(p.join(root.path, '.staging-')).createTemp();
+    // Directory.createTemp with a full path fails on Windows (Dart 3.12):
+    // make the staging folder by hand with a random name instead.
+    final stage = await _stagingDir(root);
     final archiveFile = File(p.join(stage.path, 'package.zip'));
     final payload = Directory(p.join(stage.path, 'payload'));
     await payload.create();
@@ -598,5 +601,21 @@ void extractPackage(Map<String, String> input) {
     ...safePackagePath(input['executable']!).split('/')
   ])).existsSync()) {
     throw const FormatException('В архиве нет файла запуска');
+  }
+}
+
+/// A fresh `.staging-xxxxxxxx` folder inside [root].
+Future<Directory> _stagingDir(Directory root) async {
+  final random = Random.secure();
+  for (var attempt = 0;; attempt++) {
+    final name = List.generate(
+        8, (_) => random.nextInt(36).toRadixString(36)).join();
+    final dir = Directory(p.join(root.path, '.staging-$name'));
+    if (await dir.exists()) continue;
+    try {
+      return await dir.create();
+    } on FileSystemException {
+      if (attempt > 5) rethrow;
+    }
   }
 }

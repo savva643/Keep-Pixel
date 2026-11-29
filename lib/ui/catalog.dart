@@ -462,14 +462,16 @@ class _ContinueRow extends StatelessWidget {
         const SizedBox(height: 14),
         SizedBox(
             height: 132,
-            child: ListView.separated(
+            child: HorizontalScroll(
+                builder: (controller) => ListView.separated(
+                controller: controller,
                 scrollDirection: Axis.horizontal,
                 itemCount: games.length,
                 separatorBuilder: (_, __) => const SizedBox(width: 12),
                 itemBuilder: (_, i) => SizedBox(
                     width: 244,
                     child: _ContinueCard(
-                        game: games[i], onTap: () => onTap(games[i])))))
+                        game: games[i], onTap: () => onTap(games[i]))))))
       ]);
 }
 

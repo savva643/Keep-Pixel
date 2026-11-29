@@ -1,4 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../core/models.dart';
@@ -88,6 +89,46 @@ class GameLogo extends StatelessWidget {
             errorWidget: (_, __, ___) => title(),
             placeholder: (_, __) => SizedBox(height: height)));
   }
+}
+
+/// A horizontal strip a mouse can move: the wheel scrolls it sideways and it
+/// can be dragged, as on a touch screen.
+class HorizontalScroll extends StatefulWidget {
+  final Widget Function(ScrollController controller) builder;
+  const HorizontalScroll({super.key, required this.builder});
+  @override
+  State<HorizontalScroll> createState() => _HorizontalScrollState();
+}
+
+class _HorizontalScrollState extends State<HorizontalScroll> {
+  final controller = ScrollController();
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Listener(
+      onPointerSignal: (event) {
+        if (event is! PointerScrollEvent || !controller.hasClients) return;
+        final delta = event.scrollDelta.dx != 0
+            ? event.scrollDelta.dx
+            : event.scrollDelta.dy;
+        final pos = controller.position;
+        final to = (pos.pixels + delta).clamp(0.0, pos.maxScrollExtent);
+        if (to == pos.pixels) return;
+        GestureBinding.instance.pointerSignalResolver
+            .register(event, (_) => controller.jumpTo(to));
+      },
+      child: ScrollConfiguration(
+          behavior: ScrollConfiguration.of(context).copyWith(dragDevices: {
+            PointerDeviceKind.touch,
+            PointerDeviceKind.mouse,
+            PointerDeviceKind.trackpad,
+            PointerDeviceKind.stylus,
+          }, scrollbars: false),
+          child: widget.builder(controller)));
 }
 
 class StatePanel extends StatelessWidget {

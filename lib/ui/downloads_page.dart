@@ -168,7 +168,7 @@ class _Current extends StatelessWidget {
                           borderRadius: Kp.r14,
                           child: SizedBox.square(
                               dimension: 72,
-                              child: Artwork(g.cover, label: g.title))),
+                              child: Artwork(g.icon, label: g.title))),
                       const SizedBox(width: 18),
                       Expanded(
                           child: Column(
