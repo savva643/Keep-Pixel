@@ -1,11 +1,12 @@
 import 'dart:async';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 import '../core/api.dart';
 import '../core/downloads.dart';
+import '../core/installer.dart';
 import '../core/library_prefs.dart';
 import '../core/models.dart';
-import '../core/storage.dart';
 import 'game_detail.dart';
 import 'shared.dart';
 
@@ -41,6 +42,34 @@ class GameActions {
     }
   }
 
+  Future<void> cancelStart() async {
+    try {
+      await downloads.stop(game);
+    } catch (e) {
+      _notice(e);
+    }
+  }
+
+  /// Closing a running game loses what it has not saved: asked first.
+  Future<void> closeGame() async {
+    final ok = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+                title: Text('Закрыть ${game.title}?'),
+                content: const Text(
+                    'Игра завершится сразу. Несохранённый прогресс пропадёт.'),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(context, false),
+                      child: const Text('Отмена')),
+                  FilledButton(
+                      style: FilledButton.styleFrom(backgroundColor: Kp.error),
+                      onPressed: () => Navigator.pop(context, true),
+                      child: const Text('Закрыть игру'))
+                ]));
+    if (ok == true) await cancelStart();
+  }
+
   Future<void> install() async {
     // An update stays where the game already is.
     if (installed) return downloads.enqueue(game);
@@ -52,9 +81,12 @@ class GameActions {
       folders = const [];
     }
     if (!context.mounted) return;
-    if (folders.length < 2) return downloads.enqueue(game);
+    if (folders.isEmpty) return downloads.enqueue(game);
+    // Always asked, as in Steam: a listed folder or any other on the PC.
     final chosen = await pickLibrary(context, folders,
-        title: 'Куда установить ${game.title}?', action: 'Установить');
+        title: 'Куда установить ${game.title}?',
+        action: 'Установить',
+        installer: downloads.factory());
     if (chosen != null) downloads.enqueue(game, library: chosen);
   }
 
@@ -167,7 +199,10 @@ class GameActions {
       );
     }
     if (downloads.isRunning(game)) {
-      return (label: 'Запущено', icon: Icons.play_arrow_rounded, onTap: null);
+      // Loading: the start can be cancelled. Running: the game can be closed.
+      return downloads.isStarting(game)
+          ? (label: 'Отмена', icon: Icons.close_rounded, onTap: cancelStart)
+          : (label: 'Закрыть', icon: Icons.stop_rounded, onTap: closeGame);
     }
     if (downloads.isCurrent(game)) {
       return (label: 'Играть', icon: Icons.play_arrow_rounded, onTap: play);
@@ -323,14 +358,41 @@ class GameMenuArea extends StatelessWidget {
 }
 
 /// Asks which library folder to use, showing the free space on each drive.
+/// With [installer], any folder on the computer can be picked: it becomes a
+/// library folder, as in Steam.
 Future<String?> pickLibrary(BuildContext context, List<LibraryFolder> folders,
-    {required String title, required String action}) {
-  var chosen =
-      (folders.where((f) => f.isDefault).firstOrNull ?? folders.first).path;
+    {required String title, required String action, GameInstaller? installer}) {
+  var chosen = folders.isEmpty
+      ? null
+      : (folders.where((f) => f.isDefault).firstOrNull ?? folders.first).path;
+  String? error;
+  var adding = false;
   return showDialog<String>(
       context: context,
-      builder: (context) => StatefulBuilder(
-          builder: (context, setState) => AlertDialog(
+      builder: (context) => StatefulBuilder(builder: (context, setState) {
+            Future<void> other() async {
+              final dir = await FilePicker.platform.getDirectoryPath(
+                  dialogTitle: 'Папка для игр');
+              if (dir == null) return;
+              setState(() {
+                adding = true;
+                error = null;
+              });
+              try {
+                final added = await installer!.addLibrary(dir);
+                final fresh = await installer.libraries();
+                setState(() {
+                  folders = fresh;
+                  chosen = added;
+                });
+              } catch (e) {
+                setState(() => error = '$e');
+              } finally {
+                setState(() => adding = false);
+              }
+            }
+
+            return AlertDialog(
                   title: Text(title),
                   content: SizedBox(
                       width: 460,
@@ -345,15 +407,36 @@ Future<String?> pickLibrary(BuildContext context, List<LibraryFolder> folders,
                                   selected: f.path == chosen,
                                   onTap: () =>
                                       setState(() => chosen = f.path))),
+                        if (installer != null)
+                          Align(
+                              alignment: Alignment.centerLeft,
+                              child: TextButton.icon(
+                                  onPressed: adding ? null : other,
+                                  icon: adding
+                                      ? const SizedBox.square(
+                                          dimension: 16,
+                                          child: CircularProgressIndicator(
+                                              strokeWidth: 2))
+                                      : const Icon(
+                                          Icons.create_new_folder_rounded),
+                                  label: const Text('Выбрать другую папку…'))),
+                        if (error != null)
+                          Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: Text(error!,
+                                  style: const TextStyle(color: Kp.error))),
                       ]))),
                   actions: [
                     TextButton(
                         onPressed: () => Navigator.pop(context),
                         child: const Text('Отмена')),
                     FilledButton(
-                        onPressed: () => Navigator.pop(context, chosen),
+                        onPressed: chosen == null || adding
+                            ? null
+                            : () => Navigator.pop(context, chosen),
                         child: Text(action)),
-                  ])));
+                  ]);
+          }));
 }
 
 /// A library folder with its drive and how full the drive is.

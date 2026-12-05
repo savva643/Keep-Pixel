@@ -8,6 +8,7 @@ import '../necsoura/necsoura_auth_screen.dart';
 import '../necsoura/necsoura_kit.dart';
 import '../necsoura/necsoura_ui.dart';
 import 'shared.dart';
+import 'two_factor.dart';
 
 /// Connects the shared Necsoura screens (lib/necsoura, same as blast! and
 /// Kompot) to this app's session. Called before opening them because the
@@ -68,6 +69,9 @@ void setupNecsoura(PixelApi api) {
           : (bytes: file!.bytes!, name: file.name);
     },
     authScheme: 'keeppixel-auth',
+    // Two-step verification belongs to the account: it sits with the email
+    // and the login, as in Kompot and blast!.
+    extraSecurity: (context) => [TwoFactorAccountTile(api: api)],
   );
 }
 

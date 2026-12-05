@@ -484,8 +484,15 @@ class WindowButtons extends StatelessWidget {
       this.onMaximize,
       this.maximized = false});
   @override
-  Widget build(BuildContext context) =>
-      Row(mainAxisSize: MainAxisSize.min, children: [
+  // A dark pill behind the buttons keeps them readable over bright art.
+  Widget build(BuildContext context) => DecoratedBox(
+      decoration: BoxDecoration(
+          color: const Color(0xB30A0B12),
+          borderRadius: Kp.r14,
+          border: Border.all(color: Colors.white.withValues(alpha: .06))),
+      child: Padding(
+          padding: const EdgeInsets.fromLTRB(1, 2, 3, 2),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
         _WindowButton(
             icon: Icons.remove_rounded, tooltip: 'Свернуть', onTap: onMinimize),
         if (onMaximize != null)
@@ -501,7 +508,7 @@ class WindowButtons extends StatelessWidget {
             tooltip: 'Закрыть',
             hoverColor: Kp.error,
             onTap: onClose),
-      ]);
+      ])));
 }
 
 class _WindowButton extends StatelessWidget {
@@ -536,7 +543,7 @@ class _WindowButton extends StatelessWidget {
                       ? Colors.white
                       : hover
                           ? Kp.text
-                          : Kp.muted))));
+                          : Kp.text.withValues(alpha: .78)))));
 }
 
 class KpPanel extends StatelessWidget {

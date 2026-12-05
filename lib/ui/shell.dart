@@ -167,11 +167,27 @@ class _PixelShellState extends State<PixelShell> with WidgetsBindingObserver {
   void openDownloads() =>
       _desktop ? select(_downloadsPage) : showDownloads(context, downloads);
 
+  /// Every tab keeps its own pages (a game, a player's profile), so the top
+  /// bar and the dock stay on screen while they are open.
+  final _tabs = <int, GlobalKey<NavigatorState>>{};
+  GlobalKey<NavigatorState> _tab(int i) =>
+      _tabs.putIfAbsent(i, () => GlobalKey<NavigatorState>());
+
   void select(int index) {
+    // The current tab tapped again goes back to its start.
+    if (index == page) {
+      _tabs[index]?.currentState?.popUntil((r) => r.isFirst);
+    }
     setState(() {
       page = index;
       visited.add(index);
     });
+  }
+
+  /// The store search shows the catalog, not a game opened over it.
+  void _searchStore() {
+    _tabs[0]?.currentState?.popUntil((r) => r.isFirst);
+    select(0);
   }
 
   Widget gate(String title, String description) => StatePanel(
@@ -267,7 +283,10 @@ class _PixelShellState extends State<PixelShell> with WidgetsBindingObserver {
             child: IndexedStack(index: page, children: [
               for (var i = 0; i <= _developerPage; i++)
                 if (visited.contains(i))
-                  TickerMode(enabled: page == i, child: content(i))
+                  TickerMode(
+                      enabled: page == i,
+                      child: _TabNavigator(
+                          navigatorKey: _tab(i), child: content(i)))
                 else
                   const SizedBox()
             ]));
@@ -289,6 +308,7 @@ class _PixelShellState extends State<PixelShell> with WidgetsBindingObserver {
                     api: widget.api,
                     downloads: downloads,
                     onSelect: select,
+                    onSearch: _searchStore,
                     onDownloads: openDownloads),
                 if (downloads.overlay.error != null)
                   MaterialBanner(
@@ -387,6 +407,40 @@ class _PixelShellState extends State<PixelShell> with WidgetsBindingObserver {
                 child: GamePanel(api: widget.api, overlay: downloads.overlay)),
         ]);
       });
+}
+
+/// A tab with its own stack of pages. The first page is always the tab's
+/// current content, rebuilt with the shell.
+class _TabNavigator extends StatelessWidget {
+  final GlobalKey<NavigatorState> navigatorKey;
+  final Widget child;
+  const _TabNavigator({required this.navigatorKey, required this.child});
+  @override
+  Widget build(BuildContext context) => _TabRoot(
+      content: child,
+      child: NavigatorPopHandler(
+          onPopWithResult: (_) => navigatorKey.currentState?.maybePop(),
+          child: Navigator(
+              key: navigatorKey,
+              onGenerateInitialRoutes: (_, __) => [
+                    PageRouteBuilder<void>(
+                        transitionDuration: Duration.zero,
+                        pageBuilder: (_, __, ___) => const _TabRootSlot())
+                  ])));
+}
+
+class _TabRoot extends InheritedWidget {
+  final Widget content;
+  const _TabRoot({required this.content, required super.child});
+  @override
+  bool updateShouldNotify(_TabRoot old) => old.content != content;
+}
+
+class _TabRootSlot extends StatelessWidget {
+  const _TabRootSlot();
+  @override
+  Widget build(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_TabRoot>()!.content;
 }
 
 const _wideLayout = 760.0;
@@ -621,8 +675,10 @@ class _TopBar extends StatelessWidget {
   final DownloadsController downloads;
   final void Function(int) onSelect;
   final VoidCallback onDownloads;
+  final VoidCallback? onSearch;
   const _TopBar(
-      {required this.desktop,
+      {this.onSearch,
+      required this.desktop,
       required this.wide,
       required this.inlineNav,
       required this.downloadsButton,
@@ -658,7 +714,7 @@ class _TopBar extends StatelessWidget {
                     constraints:
                         BoxConstraints(maxWidth: inlineNav ? 300 : 480),
                     child: _SearchField(
-                        controller: search, onActivate: () => onSelect(0))))),
+                        controller: search, onActivate: onSearch ?? () => onSelect(0))))),
         const SizedBox(width: 16),
       ] else
         const Spacer(),

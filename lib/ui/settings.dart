@@ -8,7 +8,6 @@ import '../necsoura/necsoura_account_screen.dart';
 import 'auth_dialog.dart';
 import 'game_actions.dart';
 import 'profile.dart';
-import 'two_factor.dart';
 import 'shared.dart';
 
 enum NavStyle { dock, top }
@@ -568,29 +567,14 @@ class _AccountPane extends StatelessWidget {
                 .copyWith(size: Size(box.maxWidth, box.maxHeight)),
             // The shared screen focuses its first row for TV remotes. Here that
             // would only leave a stray outline, so something else takes focus.
+            // Two-step verification is a row of the account page itself, in
+            // «Вход и безопасность» (see setupNecsoura).
             child: FocusScope(
-                child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                  // Two-step verification belongs to the Necsoura account,
-                  // so it sits here rather than among the app's settings.
-                  Padding(
-                      padding: EdgeInsets.fromLTRB(
-                          16, _Compact.of(context) ? 4 : 20, 16, 0),
-                      child: Center(
-                          child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 760),
-                              child: TwoFactorTile(
-                                  key: ValueKey(
-                                      'twofa-${api.sessionGeneration}'),
-                                  api: api)))),
-                  Expanded(
-                      child: Stack(fit: StackFit.expand, children: [
-                    const Focus(autofocus: true, child: SizedBox.shrink()),
-                    NecsouraAccountScreen(
-                        key: ValueKey('account-${api.sessionGeneration}')),
-                  ])),
-                ]))));
+                child: Stack(fit: StackFit.expand, children: [
+              const Focus(autofocus: true, child: SizedBox.shrink()),
+              NecsouraAccountScreen(
+                  key: ValueKey('account-${api.sessionGeneration}')),
+            ]))));
   }
 }
 

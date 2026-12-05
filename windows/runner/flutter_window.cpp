@@ -76,6 +76,33 @@ bool FlutterWindow::OnCreate() {
     } else if (name == "quit") {
       quitting_ = true;
       ::PostMessage(GetHandle(), WM_CLOSE, 0, 0);
+    } else if (name == "hasWindow") {
+      // Whether a started game already shows a window: until then it is
+      // still loading and the launcher offers to cancel the start.
+      DWORD pid = 0;
+      if (const auto* map = std::get_if<flutter::EncodableMap>(call.arguments())) {
+        const auto it = map->find(flutter::EncodableValue("pid"));
+        if (it != map->end()) {
+          if (const auto* n = std::get_if<int32_t>(&it->second)) pid = static_cast<DWORD>(*n);
+          if (const auto* n = std::get_if<int64_t>(&it->second)) pid = static_cast<DWORD>(*n);
+        }
+      }
+      struct Search { DWORD pid; bool found; } search{pid, false};
+      ::EnumWindows([](HWND hwnd, LPARAM param) -> BOOL {
+        auto* s = reinterpret_cast<Search*>(param);
+        DWORD owner = 0;
+        ::GetWindowThreadProcessId(hwnd, &owner);
+        RECT r{};
+        if (owner == s->pid && ::IsWindowVisible(hwnd) && !::GetWindow(hwnd, GW_OWNER) &&
+            !(::GetWindowLongPtr(hwnd, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) &&
+            ::GetWindowRect(hwnd, &r) && r.right - r.left > 64 && r.bottom - r.top > 64) {
+          s->found = true;
+          return FALSE;
+        }
+        return TRUE;
+      }, reinterpret_cast<LPARAM>(&search));
+      result->Success(flutter::EncodableValue(search.found));
+      return;
     } else { result->NotImplemented(); return; }
     result->Success();
   });

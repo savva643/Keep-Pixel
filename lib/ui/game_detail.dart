@@ -222,7 +222,9 @@ class _GameDetailState extends State<GameDetail> {
                   SliverToBoxAdapter(
                       child: _Hero(game: game, owned: owned, wide: wide)),
                   SliverPadding(
-                      padding: EdgeInsets.fromLTRB(gutter, 8, gutter, 48),
+                      // Room for the dock, which stays over the page.
+                      padding: EdgeInsets.fromLTRB(gutter, 8, gutter,
+                          48 + MediaQuery.paddingOf(context).bottom),
                       sliver: SliverToBoxAdapter(
                           child: Center(
                               child: ConstrainedBox(
@@ -294,18 +296,31 @@ class _GameDetailState extends State<GameDetail> {
               icon: Icons.close_rounded,
               outlined: true,
               onTap: () => manager.cancel(game.id))
+        else if (running)
+          // Loading: «Отмена» stops the start. Running: «Закрыть» ends it.
+          Builder(builder: (context) {
+            final actions = GameActions(context,
+                api: widget.api,
+                downloads: manager,
+                game: game,
+                onChanged: widget.onChanged);
+            final starting = manager.isStarting(game);
+            return _BigButton(
+                label: starting ? 'Отмена' : 'Закрыть',
+                icon: starting ? Icons.close_rounded : Icons.stop_rounded,
+                outlined: true,
+                onTap: starting ? actions.cancelStart : actions.closeGame);
+          })
         else
           _BigButton(
-              label: running
-                  ? 'Запущено'
-                  : installed
+              label: installed
                       ? 'Играть'
                       : manager.hasInstall(game)
                           ? 'Обновить'
                           : 'Установить',
               icon:
                   installed ? Icons.play_arrow_rounded : Icons.download_rounded,
-              onTap: busy || running
+              onTap: busy
                   ? null
                   : installed
                       ? launch
@@ -675,6 +690,18 @@ class _Hero extends StatelessWidget {
                     end: Alignment.bottomCenter,
                     stops: [0, .45, 1],
                     colors: [Color(0x660A0B12), Color(0x000A0B12), Kp.bg]))),
+        // The art melts into the page at both sides, so a bright frame never
+        // ends in a hard edge on a wide window.
+        const DecoratedBox(
+            decoration: BoxDecoration(
+                gradient: LinearGradient(
+                    stops: [0, .12, .88, 1],
+                    colors: [
+              Color(0xCC0A0B12),
+              Color(0x000A0B12),
+              Color(0x000A0B12),
+              Color(0xCC0A0B12)
+            ]))),
         Positioned(
             top: 16,
             left: 16,

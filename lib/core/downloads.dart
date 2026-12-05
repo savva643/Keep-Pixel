@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'api.dart';
 import 'game_overlay.dart';
 import 'game_sdk.dart';
@@ -96,6 +97,35 @@ class DownloadsController extends ChangeNotifier {
   }
 
   bool isRunning(Game g) => _runningGames.contains(g.id);
+
+  /// Started but no game window yet: the launcher offers «Отмена».
+  bool isStarting(Game g) => _starting.contains(g.id);
+  final _starting = <String>{};
+  static const _window = MethodChannel('keep_pixel/window');
+
+  /// Watches a started game until it shows a window (or for three minutes).
+  Future<void> _watchStart(String id, int pid) async {
+    _starting.add(id);
+    _notify();
+    for (var i = 0; i < 180 && _starting.contains(id) && !_disposed; i++) {
+      bool shown;
+      try {
+        shown = await _window.invokeMethod<bool>('hasWindow', {'pid': pid}) ??
+            true;
+      } catch (_) {
+        shown = true; // No native check here: treat the game as running.
+      }
+      if (shown) break;
+      await Future<void>.delayed(const Duration(seconds: 1));
+    }
+    if (_starting.remove(id)) _notify();
+  }
+
+  /// Cancels a start that is still loading, or closes a running game.
+  Future<void> stop(Game g) async {
+    if (!_runningGames.contains(g.id)) return;
+    await factory().stop(g.id);
+  }
   bool isCurrent(Game g) => installed[g.id] == g.version;
   bool hasInstall(Game g) => installed.containsKey(g.id);
   bool isBusy(Game g) =>
@@ -180,9 +210,11 @@ class DownloadsController extends ChangeNotifier {
         prefs.started(g.id);
         if (!_disposed && generation == api.sessionGeneration) {
           unawaited(overlay.register(gameKey(g.id), g.title, pid));
+          unawaited(_watchStart(g.id, pid));
         }
       }, onExit: () {
         prefs.stopped(g.id);
+        _starting.remove(g.id);
         if (_disposed || generation != api.sessionGeneration) return;
         sdk.revoke(g.id);
         unawaited(overlay.unregister(gameKey(g.id)));

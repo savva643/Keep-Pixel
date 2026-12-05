@@ -98,7 +98,14 @@ class _GamePanelState extends State<GamePanel> {
                     ])),
                 Expanded(
                     child: IndexedStack(index: tab, children: [
-                  FriendsPage(api: widget.api, active: tab == 0),
+                  // A friend's profile opens inside the panel.
+                  Navigator(
+                      onGenerateInitialRoutes: (_, __) => [
+                            PageRouteBuilder<void>(
+                                transitionDuration: Duration.zero,
+                                pageBuilder: (_, __, ___) => FriendsPage(
+                                    api: widget.api, active: tab == 0))
+                          ]),
                   if (tab == 1)
                     ProfilePage(api: widget.api)
                   else

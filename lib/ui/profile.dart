@@ -9,13 +9,17 @@ import 'shared.dart';
 class ProfileHeader extends StatelessWidget {
   final String banner, avatar, name, handle;
   final Widget? action;
+
+  /// Lets the avatar fly in from a list that opened this profile.
+  final Object? heroTag;
   const ProfileHeader(
       {super.key,
       required this.banner,
       required this.avatar,
       required this.name,
       required this.handle,
-      this.action});
+      this.action,
+      this.heroTag});
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
         final compact = box.maxWidth < 560;
@@ -53,7 +57,12 @@ class ProfileHeader extends StatelessWidget {
                         padding: const EdgeInsets.all(4),
                         decoration: const BoxDecoration(
                             color: Kp.bg, shape: BoxShape.circle),
-                        child: ClipOval(child: Artwork(avatar, label: name)))),
+                        child: heroTag == null
+                            ? ClipOval(child: Artwork(avatar, label: name))
+                            : Hero(
+                                tag: heroTag!,
+                                child: ClipOval(
+                                    child: Artwork(avatar, label: name))))),
               ]),
               SizedBox(height: size / 2 + 12),
               Padding(
@@ -176,45 +185,95 @@ class _ProfilePageState extends State<ProfilePage> {
 }
 
 /// Someone else's profile as Keep Pixel shows it: their overrides on top of
-/// the shared Kompot profile.
+/// the shared Kompot profile. A full page inside the current tab, so the top
+/// bar and the dock stay; the avatar flies over from the list.
 Future<void> showPublicProfile(
-        BuildContext context, PixelApi api, String id, String name) =>
-    showModalBottomSheet<void>(
-        context: context,
-        isScrollControlled: true,
-        showDragHandle: true,
-        constraints: const BoxConstraints(maxWidth: 720),
-        builder: (_) => SizedBox(
-            height: MediaQuery.sizeOf(context).height * .7,
-            child: FutureBuilder<PixelProfile>(
-                future: api.publicProfile(id),
-                builder: (context, state) {
-                  if (state.connectionState != ConnectionState.done) {
-                    return const Center(child: CircularProgressIndicator());
-                  }
-                  if (state.hasError) {
-                    return StatePanel(
-                        icon: Icons.cloud_off_rounded,
-                        title: 'Профиль $name недоступен',
-                        description: '${state.error}');
-                  }
-                  final p = state.data!;
-                  return ListView(
-                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
-                      children: [
-                        ProfileHeader(
-                            banner: p.fields['banner']!,
-                            avatar: p.fields['avatar']!,
-                            name: p.name,
-                            handle: p.username.isEmpty ? '' : '@${p.username}'),
-                        if (p.fields['bio']!.isNotEmpty)
-                          Padding(
-                              padding: const EdgeInsets.fromLTRB(4, 16, 4, 0),
+        BuildContext context, PixelApi api, String id, String name,
+        {String avatar = ''}) =>
+    Navigator.of(context).push(PageRouteBuilder<void>(
+        transitionDuration: const Duration(milliseconds: 320),
+        reverseTransitionDuration: const Duration(milliseconds: 220),
+        pageBuilder: (_, __, ___) =>
+            PublicProfilePage(api: api, id: id, name: name, avatar: avatar),
+        transitionsBuilder: (_, animation, __, child) {
+          final curved =
+              CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
+          return FadeTransition(
+              opacity: curved,
+              child: SlideTransition(
+                  position: Tween(begin: const Offset(0, .03), end: Offset.zero)
+                      .animate(curved),
+                  child: child));
+        }));
+
+class PublicProfilePage extends StatefulWidget {
+  final PixelApi api;
+  final String id, name, avatar;
+  const PublicProfilePage(
+      {super.key,
+      required this.api,
+      required this.id,
+      required this.name,
+      this.avatar = ''});
+  @override
+  State<PublicProfilePage> createState() => _PublicProfilePageState();
+}
+
+class _PublicProfilePageState extends State<PublicProfilePage> {
+  late Future<PixelProfile> profile = widget.api.publicProfile(widget.id);
+
+  @override
+  Widget build(BuildContext context) => Material(
+      color: Colors.transparent,
+      child: FutureBuilder<PixelProfile>(
+          future: profile,
+          builder: (context, state) {
+            final p = state.data;
+            final back = Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                    onPressed: () => Navigator.of(context).maybePop(),
+                    icon: const Icon(Icons.arrow_back_rounded),
+                    label: const Text('Назад')));
+            if (state.hasError) {
+              return KpPage(maxWidth: 920, children: [
+                back,
+                StatePanel(
+                    icon: Icons.cloud_off_rounded,
+                    title: 'Профиль ${widget.name} недоступен',
+                    description: '${state.error}',
+                    action: 'Повторить',
+                    onAction: () => setState(() =>
+                        profile = widget.api.publicProfile(widget.id))),
+              ]);
+            }
+            return KpPage(maxWidth: 920, children: [
+              back,
+              const SizedBox(height: 8),
+              // While it loads, the avatar and the name from the list show
+              // at once; the banner and the bio follow.
+              ProfileHeader(
+                  banner: p?.fields['banner'] ?? '',
+                  avatar: p?.fields['avatar'] ?? widget.avatar,
+                  name: p?.name ?? widget.name,
+                  handle:
+                      p == null || p.username.isEmpty ? '' : '@${p.username}',
+                  heroTag: 'avatar-${widget.id}'),
+              const SizedBox(height: 20),
+              AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 250),
+                  child: p == null
+                      ? const Padding(
+                          padding: EdgeInsets.all(24),
+                          child: Center(child: CircularProgressIndicator()))
+                      : p.fields['bio']!.isEmpty
+                          ? const SizedBox.shrink()
+                          : KpPanel(
                               child: SelectableText(p.fields['bio']!,
-                                  style: const TextStyle(
-                                      color: muted, height: 1.7))),
-                      ]);
-                })));
+                                  style: const TextStyle(height: 1.7)))),
+            ]);
+          }));
+}
 
 /// What others see in Keep Pixel. The base comes from Kompot; any part can be
 /// replaced for Keep Pixel only.

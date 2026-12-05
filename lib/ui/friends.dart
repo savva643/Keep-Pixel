@@ -180,33 +180,29 @@ class _FriendsPageState extends State<FriendsPage> {
         else
           ...rows.map((friend) => Padding(
               padding: const EdgeInsets.only(bottom: 10),
-              child: Card(
-                  child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: LayoutBuilder(
-                          builder: (context, box) => Wrap(
-                                  spacing: 16,
-                                  runSpacing: 12,
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  children: [
-                                    Tooltip(
-                                        message: 'Открыть профиль',
-                                        child: Hovered(
-                                            onTap: () => showPublicProfile(
-                                                context,
-                                                widget.api,
-                                                friend.id,
-                                                friend.name),
-                                            builder: (_, __) => SizedBox.square(
-                                                dimension: 48,
-                                                child: ClipOval(
-                                                    child: Artwork(
-                                                        friend.avatar,
-                                                        label: friend.name))))),
-                                    SizedBox(
-                                        width: box.maxWidth > 600
-                                            ? 260
-                                            : box.maxWidth - 136,
+              // The whole card opens the profile; actions sit at its edge.
+              child: Hovered(
+                  onTap: () => showPublicProfile(
+                      context, widget.api, friend.id, friend.name,
+                      avatar: friend.avatar),
+                  builder: (context, hover) => AnimatedContainer(
+                      duration: Kp.motion,
+                      padding: const EdgeInsets.fromLTRB(16, 14, 8, 14),
+                      decoration: BoxDecoration(
+                          color: hover ? Kp.raised : Kp.surface,
+                          borderRadius: Kp.r20,
+                          border:
+                              Border.all(color: hover ? Kp.violet : Kp.line)),
+                      child: Row(children: [
+                                    Hero(
+                                        tag: 'avatar-${friend.id}',
+                                        child: SizedBox.square(
+                                            dimension: 52,
+                                            child: ClipOval(
+                                                child: Artwork(friend.avatar,
+                                                    label: friend.name)))),
+                                    const SizedBox(width: 16),
+                                    Expanded(
                                         child: Column(
                                             crossAxisAlignment:
                                                 CrossAxisAlignment.start,
@@ -240,15 +236,24 @@ class _FriendsPageState extends State<FriendsPage> {
                                                       fontSize: 11,
                                                       height: 1.8))
                                             ])),
+                                    const SizedBox(width: 8),
                                     if (busyId == friend.id)
-                                      const SizedBox(
-                                          width: 20,
-                                          height: 20,
-                                          child: CircularProgressIndicator(
-                                              strokeWidth: 2))
+                                      const Padding(
+                                          padding: EdgeInsets.all(12),
+                                          child: SizedBox(
+                                              width: 20,
+                                              height: 20,
+                                              child: CircularProgressIndicator(
+                                                  strokeWidth: 2)))
                                     else
-                                      ..._actions(friend),
-                                  ]))))))
+                                      Wrap(
+                                          spacing: 8,
+                                          runSpacing: 8,
+                                          alignment: WrapAlignment.end,
+                                          crossAxisAlignment:
+                                              WrapCrossAlignment.center,
+                                          children: _actions(friend)),
+                                  ])))))
       ]);
   List<Widget> _actions(PixelFriend f) => switch (f.relationship) {
         'pending' => f.direction == 'incoming'

@@ -32,5 +32,8 @@ class GameInstaller {
           Map<String, String>? environment,
           void Function(int)? onStarted}) async =>
       throw UnsupportedError('Установка игр доступна в клиенте Windows');
+
+  /// Ends a game started by [launch], with everything it started.
+  Future<void> stop(String id) async {}
   void cancel() {}
 }

@@ -4,9 +4,50 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import '../core/api.dart';
+import '../necsoura/necsoura_ui.dart';
 import 'shared.dart';
 
 String _t(String key) => 'twofa.$key'.tr();
+
+/// 2FA as a row of the shared Necsoura account page, in its «Вход и
+/// безопасность» group: the same place as in Kompot and blast!.
+class TwoFactorAccountTile extends StatefulWidget {
+  final PixelApi api;
+  const TwoFactorAccountTile({super.key, required this.api});
+  @override
+  State<TwoFactorAccountTile> createState() => _TwoFactorAccountTileState();
+}
+
+class _TwoFactorAccountTileState extends State<TwoFactorAccountTile> {
+  late Future<({bool enabled, bool backupCodes, int? backupLeft})> status =
+      widget.api.twoFactorStatus();
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+      future: status,
+      builder: (context, state) {
+        final on = state.data?.enabled ?? false;
+        return NecsouraTile(
+            icon: Icons.security_rounded,
+            title: _t('title'),
+            subtitle: state.hasError
+                ? _t('unavailable')
+                : state.hasData
+                    ? _t(on ? 'on' : 'off')
+                    : _t('loading'),
+            accent: Kp.violet,
+            trailing: state.hasData && on
+                ? const Icon(Icons.verified_user_rounded,
+                    color: Kp.online, size: 22)
+                : null,
+            onTap: () async {
+              await showTwoFactor(context, widget.api);
+              if (mounted) {
+                setState(() => status = widget.api.twoFactorStatus());
+              }
+            });
+      });
+}
 
 /// The row in the Necsoura account settings that leads to 2FA.
 class TwoFactorTile extends StatefulWidget {

@@ -535,12 +535,30 @@ class GameInstaller {
     }
     final process = await Process.start(exe.path, const [],
         workingDirectory: root.path, environment: environment);
+    _running[id] = process.pid;
     onStarted?.call(process.pid);
     unawaited(process.stdout.drain<void>());
     unawaited(process.stderr.drain<void>());
     unawaited(process.exitCode.then((_) {
+      if (_running[id] == process.pid) _running.remove(id);
       onExit?.call();
     }));
+  }
+
+  /// Games started from this launcher, by id. Shared by every installer
+  /// object, since the controller makes a new one for each task.
+  static final _running = <String, int>{};
+
+  /// Ends the game and whatever it started (an engine often runs the real
+  /// game as a child of a small bootstrap exe).
+  Future<void> stop(String id) async {
+    final pid = _running[id];
+    if (pid == null) return;
+    if (Platform.isWindows) {
+      await Process.run('taskkill', ['/PID', '$pid', '/T', '/F']);
+    } else {
+      Process.killPid(pid);
+    }
   }
 
   void cancel() => _cancel?.cancel('Загрузка отменена');
