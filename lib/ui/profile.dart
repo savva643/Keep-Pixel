@@ -2,6 +2,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import '../core/api.dart';
 import '../core/models.dart';
+import 'player_profile.dart';
 import 'settings.dart';
 import 'shared.dart';
 
@@ -154,6 +155,7 @@ class _ProfilePageState extends State<ProfilePage> {
                       ? 'Расскажи о себе — в общем профиле или только здесь.'
                       : p.fields['bio']!,
                   style: const TextStyle(color: muted, height: 1.7))),
+          PlayerProfileBody(api: widget.api),
           if (widget.onDeveloper != null) ...[
             const SizedBox(height: 24),
             KpPanel(
@@ -176,8 +178,7 @@ class _ProfilePageState extends State<ProfilePage> {
                         style: TextStyle(color: muted)),
                   ])),
               FilledButton(
-                  onPressed: widget.onDeveloper,
-                  child: const Text('Открыть')),
+                  onPressed: widget.onDeveloper, child: const Text('Открыть')),
             ])),
           ],
         ]);
@@ -243,8 +244,8 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
                     title: 'Профиль ${widget.name} недоступен',
                     description: '${state.error}',
                     action: 'Повторить',
-                    onAction: () => setState(() =>
-                        profile = widget.api.publicProfile(widget.id))),
+                    onAction: () => setState(
+                        () => profile = widget.api.publicProfile(widget.id))),
               ]);
             }
             return KpPage(maxWidth: 920, children: [
@@ -271,6 +272,7 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
                           : KpPanel(
                               child: SelectableText(p.fields['bio']!,
                                   style: const TextStyle(height: 1.7)))),
+              PlayerProfileBody(api: widget.api, id: widget.id),
             ]);
           }));
 }

@@ -49,12 +49,26 @@ class DownloadsController extends ChangeNotifier {
   final moving = <String, double>{};
   bool _running = false, _disposed = false;
   final _runningGames = <String>{};
+
+  /// Titles of running games, for the in-game overlay.
+  final _titles = <String, String>{};
+  final _startedAt = <String, DateTime>{};
+  Timer? _overlayTimer;
+  PixelProfile? _overlayProfile;
+  Map<String, String>? _friendStatus;
+  final _notices = <(int, String, String)>[];
+  int _noticeId = 0;
   String? activeGameId;
   int _generation;
   DownloadsController(this.api, {GameInstaller Function()? factory})
       : factory = factory ?? GameInstaller.new,
         _generation = api.sessionGeneration {
     sdk = GameSdkHost(api, overlay);
+    sdk.onAchievement = (gameId, title, description) {
+      _notice('Достижение получено',
+          description.isEmpty ? title : '$title — $description');
+      unawaited(_feedOverlay());
+    };
     api.addListener(_sessionChanged);
   }
   bool get supported => factory().supported;
@@ -87,6 +101,10 @@ class DownloadsController extends ChangeNotifier {
         unawaited(overlay.unregister(gameKey(id)));
       }
       _runningGames.clear();
+      _titles.clear();
+      _startedAt.clear();
+      _stopOverlayFeed();
+      _overlayProfile = null;
       activeGameId = null;
       for (final j in jobs.values.where((j) => j.active)) {
         j.state = DownloadState.cancelled;
@@ -110,8 +128,8 @@ class DownloadsController extends ChangeNotifier {
     for (var i = 0; i < 180 && _starting.contains(id) && !_disposed; i++) {
       bool shown;
       try {
-        shown = await _window.invokeMethod<bool>('hasWindow', {'pid': pid}) ??
-            true;
+        shown =
+            await _window.invokeMethod<bool>('hasWindow', {'pid': pid}) ?? true;
       } catch (_) {
         shown = true; // No native check here: treat the game as running.
       }
@@ -126,6 +144,7 @@ class DownloadsController extends ChangeNotifier {
     if (!_runningGames.contains(g.id)) return;
     await factory().stop(g.id);
   }
+
   bool isCurrent(Game g) => installed[g.id] == g.version;
   bool hasInstall(Game g) => installed.containsKey(g.id);
   bool isBusy(Game g) =>
@@ -209,16 +228,23 @@ class DownloadsController extends ChangeNotifier {
           onStarted: (pid) {
         prefs.started(g.id);
         if (!_disposed && generation == api.sessionGeneration) {
-          unawaited(overlay.register(gameKey(g.id), g.title, pid));
+          _titles[g.id] = g.title;
+          _startedAt[g.id] = DateTime.now();
+          unawaited(overlay.register(gameKey(g.id), g.title, pid,
+              inject: g.metadata['overlay'] != false));
+          _startOverlayFeed();
           unawaited(_watchStart(g.id, pid));
         }
       }, onExit: () {
         prefs.stopped(g.id);
+        _reportPlaytime(g.id);
         _starting.remove(g.id);
         if (_disposed || generation != api.sessionGeneration) return;
         sdk.revoke(g.id);
         unawaited(overlay.unregister(gameKey(g.id)));
         _runningGames.remove(g.id);
+        _titles.remove(g.id);
+        if (_runningGames.isEmpty) _stopOverlayFeed();
         if (activeGameId == g.id) {
           activeGameId = _runningGames.isEmpty ? null : _runningGames.last;
         }
@@ -290,9 +316,86 @@ class DownloadsController extends ChangeNotifier {
     await factory().openFolder(dir);
   }
 
+  // ---------------------------------------------------- in-game overlay feed
+
+  void _startOverlayFeed() {
+    if (_overlayTimer != null) return;
+    _overlayTimer =
+        Timer.periodic(const Duration(seconds: 10), (_) => _feedOverlay());
+    unawaited(_feedOverlay());
+  }
+
+  void _stopOverlayFeed() {
+    _overlayTimer?.cancel();
+    _overlayTimer = null;
+    _friendStatus = null;
+  }
+
+  /// Play time goes to the profile when the game exits.
+  void _reportPlaytime(String id) {
+    final started = _startedAt.remove(id);
+    if (started == null || !api.signedIn) return;
+    final minutes = DateTime.now().difference(started).inMinutes;
+    if (minutes < 1) return;
+    unawaited(api
+        .reportPlaytime(id, minutes > 1440 ? 1440 : minutes)
+        .catchError((_) {}));
+  }
+
+  void _notice(String title, String body) {
+    _notices.add((++_noticeId, title, body));
+    if (_notices.length > 20) _notices.removeAt(0);
+  }
+
+  /// Sends the player, friends and fresh notifications to each running game.
+  Future<void> _feedOverlay() async {
+    if (_disposed || _titles.isEmpty || !api.signedIn) return;
+    final generation = api.sessionGeneration;
+    try {
+      _overlayProfile ??= await api.profile();
+    } catch (_) {}
+    var friends = <PixelFriend>[];
+    try {
+      friends = await api.friends();
+    } catch (_) {}
+    if (_disposed || generation != api.sessionGeneration) return;
+    final previous = _friendStatus;
+    if (previous != null) {
+      for (final f in friends) {
+        final before = previous[f.id];
+        if (before == null || before == f.status) continue;
+        if (f.status == 'in_game') {
+          _notice(f.name, f.statusLabel);
+        } else if (f.status == 'online' && before == 'offline') {
+          _notice(f.name, 'Теперь в сети');
+        }
+      }
+    }
+    _friendStatus = {for (final f in friends) f.id: f.status};
+    const order = {'in_game': 0, 'online': 1, 'away': 2, 'offline': 3};
+    friends.sort((a, b) {
+      final c = (order[a.status] ?? 4).compareTo(order[b.status] ?? 4);
+      return c != 0 ? c : a.name.compareTo(b.name);
+    });
+    final profile = _overlayProfile;
+    for (final entry in _titles.entries) {
+      final text = OverlayState.build(
+        player: profile?.name ?? 'Игрок',
+        handle: profile?.username ?? '',
+        game: entry.value,
+        friends: [
+          for (final f in friends.take(60)) (f.name, f.status, f.statusLabel)
+        ],
+        notifications: _notices,
+      );
+      unawaited(overlay.pushState(gameKey(entry.key), text));
+    }
+  }
+
   @override
   void dispose() {
     _disposed = true;
+    _stopOverlayFeed();
     api.removeListener(_sessionChanged);
     prefs.dispose();
     sdk.dispose();

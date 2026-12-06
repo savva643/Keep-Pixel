@@ -26,6 +26,9 @@ class GameSdkHost {
   HttpServer? _server;
   Future<HttpServer>? _starting;
   bool _disposed = false;
+
+  /// A game unlocked a new achievement: gameId, title, description.
+  void Function(String gameId, String title, String description)? onAchievement;
   GameSdkHost(this.api, this.overlay) {
     api.addListener(_sessionChanged);
   }
@@ -156,7 +159,7 @@ class GameSdkHost {
               'lobbies': true,
               'relay': true,
               'invites': false,
-              'achievements': false,
+              'achievements': true,
               'cloud_saves': false
             }
           };
@@ -199,6 +202,29 @@ class GameSdkHost {
           await api.presence(
               status: body['status'] as String, gameId: session.gameId);
           data = {'game_id': session.id, 'status': body['status']};
+        case 'GET /v1/achievements':
+          data = (await api.achievements(session.gameId))
+              .map((a) => {
+                    'key': a.key,
+                    'title': a.title,
+                    'description': a.description,
+                    'icon': a.icon,
+                    'unlocked': a.unlocked,
+                    'unlocked_at': a.unlockedAt?.toIso8601String(),
+                    'rarity': a.rarity
+                  })
+              .toList();
+        case 'POST /v1/achievements':
+          final key = body['key'];
+          if (body.length != 1 || key is! String || key.isEmpty) {
+            throw const FormatException('key string required');
+          }
+          final r = await api.unlockAchievement(session.gameId, key);
+          if (r['new'] == true) {
+            onAchievement?.call(session.gameId, '${r['title'] ?? key}',
+                '${r['description'] ?? ''}');
+          }
+          data = {'key': r['key'], 'new': r['new'] == true};
         case 'POST /v1/overlay':
           if (body.length != 1 || body['visible'] is! bool) {
             throw const FormatException('visible boolean required');
@@ -207,7 +233,13 @@ class GameSdkHost {
           data = {'visible': body['visible']};
         case 'POST /v1/lobbies':
           _lobbyLimit(session);
-          const allowed = {'max_players', 'map', 'name', 'version', 'visibility'};
+          const allowed = {
+            'max_players',
+            'map',
+            'name',
+            'version',
+            'visibility'
+          };
           if (body.keys.any((k) => !allowed.contains(k))) {
             throw const FormatException('Unknown lobby field');
           }
@@ -221,8 +253,9 @@ class GameSdkHost {
         case 'GET /v1/lobbies':
           data = await api.lobbies(session.gameId);
         default:
-          final m = RegExp(r'^/v1/lobbies/([0-9a-fA-F-]{36})(/heartbeat|/join)?$')
-              .firstMatch(request.uri.path);
+          final m =
+              RegExp(r'^/v1/lobbies/([0-9a-fA-F-]{36})(/heartbeat|/join)?$')
+                  .firstMatch(request.uri.path);
           final id = m?.group(1), action = m?.group(2) ?? '';
           if (id == null) {
             throw const ApiError('SDK operation not supported',
@@ -328,6 +361,7 @@ class GameSdkHost {
       unawaited(api.deleteLobby(lobby).catchError((_) {}));
     }
   }
+
   void dispose() {
     _disposed = true;
     api.removeListener(_sessionChanged);

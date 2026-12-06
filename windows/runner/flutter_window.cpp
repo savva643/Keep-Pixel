@@ -4,6 +4,7 @@
 #include <flutter/standard_method_codec.h>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "overlay/overlay_shared.h"
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
@@ -34,7 +35,12 @@ bool FlutterWindow::OnCreate() {
         overlay_channel_->InvokeMethod("changed", std::make_unique<flutter::EncodableValue>(
             flutter::EncodableMap{{flutter::EncodableValue("visible"), flutter::EncodableValue(visible)},
                                   {flutter::EncodableValue("game_id"), flutter::EncodableValue(game)}}));
-      }, [this]() { overlay_channel_->InvokeMethod("hotkeyError", nullptr); });
+      }, [this]() { overlay_channel_->InvokeMethod("hotkeyError", nullptr); },
+      [this](int64_t game, const char* event) {
+        overlay_channel_->InvokeMethod("native", std::make_unique<flutter::EncodableValue>(
+            flutter::EncodableMap{{flutter::EncodableValue("game_id"), flutter::EncodableValue(game)},
+                                  {flutter::EncodableValue("event"), flutter::EncodableValue(event)}}));
+      });
   overlay_channel_->SetMethodCallHandler([this](const auto& call, auto result) {
     const auto* args = std::get_if<flutter::EncodableMap>(call.arguments());
     if (!args) { result->Error("invalid_arguments", "SDK arguments required"); return; }
@@ -50,7 +56,14 @@ bool FlutterWindow::OnCreate() {
     if (call.method_name() == "register") {
       const auto pid = integer("pid");
       if (pid <= 0 || pid > MAXDWORD) { result->Error("invalid_pid", "PID required"); return; }
-      overlay_->Register(game, static_cast<DWORD>(pid));
+      const auto it = args->find(flutter::EncodableValue("inject"));
+      const bool* inject = it == args->end() ? nullptr : std::get_if<bool>(&it->second);
+      overlay_->Register(game, static_cast<DWORD>(pid), inject ? *inject : true);
+    } else if (call.method_name() == "state") {
+      const auto it = args->find(flutter::EncodableValue("text"));
+      const auto* text = it == args->end() ? nullptr : std::get_if<std::string>(&it->second);
+      if (!text) { result->Error("invalid_arguments", "text required"); return; }
+      overlay_->SetState(game, *text);
     } else if (call.method_name() == "unregister") {
       overlay_->Unregister(game);
     } else if (call.method_name() == "setVisible") {
@@ -137,6 +150,9 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               LPARAM const lparam) noexcept {
   if (overlay_ && message == WM_TIMER && wparam == GameOverlay::kTimer) {
     overlay_->Tick(); return 0;
+  }
+  if (overlay_ && message == keep_pixel_overlay::kMessage) {
+    overlay_->OnOverlayMessage(wparam, lparam); return 0;
   }
   if (overlay_ && message == WM_HOTKEY && wparam == GameOverlay::kHotkey) {
     overlay_->Hotkey(); return 0;
