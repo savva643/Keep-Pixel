@@ -69,6 +69,16 @@ void setupNecsoura(PixelApi api) {
           : (bytes: file!.bytes!, name: file.name);
     },
     authScheme: 'keeppixel-auth',
+    // Приложения Necsoura у VK ID, Яндекс ID и Google (публичные id; секреты — только на сервере)
+    oauth: const NecsouraOAuthIds(
+      vkAndroid: '54946012',
+      vkIos: '54946013',
+      vkWeb: '54946011',
+      yandex: '3e38700a00454910b662a06e65e6bb2f',
+      googleServer: '565791003113-0c2l6nil5s48vafin3iv9jk1brse9rnm.apps.googleusercontent.com',
+      googleIos: '565791003113-2mrj0inu27bhr4auegk3p3r8571bakhu.apps.googleusercontent.com',
+      googleDesktop: '565791003113-0sjtee8q66f5gkek8jo28m9k0ifkaiv5.apps.googleusercontent.com',
+    ),
     // Two-step verification belongs to the account: it sits with the email
     // and the login, as in Kompot and blast!.
     extraSecurity: (context) => [TwoFactorAccountTile(api: api)],

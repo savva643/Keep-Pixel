@@ -17,6 +17,30 @@ class NecsouraAuthOutcome {
   const NecsouraAuthOutcome.failure(String message) : this(NecsouraAuthStatus.failure, message);
 }
 
+/// Публичные id приложений Necsoura у VK ID, Яндекс ID и Google (это не секреты).
+/// У VK ID на каждую платформу своё приложение; веб-приложение VK служит и Windows/Linux.
+class NecsouraOAuthIds {
+  final String vkAndroid;
+  final String vkIos;
+  final String vkWeb;
+  final String yandex;
+  /// Web-клиент Google: для него выпускается id_token на Android и iOS, им же входит веб-версия
+  final String googleServer;
+  /// iOS-клиент Google (он же на macOS)
+  final String googleIos;
+  /// Клиент Google «Desktop app» (Windows, Linux)
+  final String googleDesktop;
+  const NecsouraOAuthIds({
+    this.vkAndroid = '',
+    this.vkIos = '',
+    this.vkWeb = '',
+    this.yandex = '',
+    this.googleServer = '',
+    this.googleIos = '',
+    this.googleDesktop = '',
+  });
+}
+
 /// Всё, что общим экранам аккаунта нужно от приложения: цвет, запросы и то, как приложение
 /// хранит сессию. Задаётся один раз при запуске ([NecsouraKit.instance]).
 class NecsouraKit {
@@ -53,6 +77,8 @@ class NecsouraKit {
   final String authScheme;
   /// Свой вход через соцсеть (Kompot: экраны регистрации и ключи переписки). Нет — общий
   final Future<void> Function(BuildContext context, String provider)? socialLogin;
+  /// Id приложений у VK / Яндекса / Google для входа через них
+  final NecsouraOAuthIds oauth;
 
   NecsouraKit({
     required this.brand,
@@ -71,6 +97,7 @@ class NecsouraKit {
     this.qrFlow,
     required this.authScheme,
     this.socialLogin,
+    this.oauth = const NecsouraOAuthIds(),
   });
 
   static late NecsouraKit instance;

@@ -6,7 +6,7 @@
 //   VK, Яндекс, Google на Windows — код авторизации из браузера с PKCE (flutter_web_auth_2),
 //   код на токен меняет сервер (у Яндекса и Google для этого нужен секрет приложения).
 //
-// Id приложений — при сборке: --dart-define=VK_CLIENT_ID=... (см. список ниже).
+// Id приложений у провайдеров — в NecsouraKit.oauth (задаёт приложение при запуске).
 // Кнопка показывается, только если провайдер включён и на сервере, и в сборке.
 import 'dart:convert';
 import 'dart:math';
@@ -30,19 +30,31 @@ class NecsouraSocialException implements Exception {
 }
 
 class NecsouraSocial {
-  static const vkClientId = String.fromEnvironment('VK_CLIENT_ID');
-  static const yandexClientId = String.fromEnvironment('YANDEX_CLIENT_ID');
+  static NecsouraOAuthIds get _ids => NecsouraKit.instance.oauth;
+
+  /// VK ID: у каждой платформы своё приложение. Веб-приложение VK — для браузера и Windows/Linux,
+  /// iOS-приложение — для iPhone и Mac (тот же Bundle ID)
+  static String get vkClientId {
+    if (kIsWeb) return _ids.vkWeb;
+    if (_os == TargetPlatform.android) return _ids.vkAndroid;
+    if (_os == TargetPlatform.iOS || _os == TargetPlatform.macOS) return _ids.vkIos;
+    return _ids.vkWeb;
+  }
+  static String get yandexClientId => _ids.yandex;
   /// Web-клиент Google: id_token выпускается для него (Android и iOS)
-  static const googleServerClientId = String.fromEnvironment('GOOGLE_SERVER_CLIENT_ID');
-  static const googleIosClientId = String.fromEnvironment('GOOGLE_IOS_CLIENT_ID');
+  static String get googleServerClientId => _ids.googleServer;
+  static String get googleIosClientId => _ids.googleIos;
   /// Клиент Google типа «Desktop app» для Windows
-  static const googleDesktopClientId = String.fromEnvironment('GOOGLE_DESKTOP_CLIENT_ID');
+  static String get googleDesktopClientId => _ids.googleDesktop;
 
   /// Телефоны и Mac: браузер возвращает в приложение по этой схеме (CallbackActivity /
   /// ASWebAuthenticationSession), у каждого приложения своя: blast-auth, kompot-auth
   static String get _appScheme => NecsouraKit.instance.authScheme;
   /// Windows и Linux: браузер возвращает на локальный адрес, его слушает flutter_web_auth_2
   static const _desktopPort = 47391;
+  /// Windows/Linux и VK: VK ID возвращает только на https — страница necsoura.ru передаёт
+  /// ответ на localhost, где его ждёт flutter_web_auth_2
+  static const _vkDesktopBridge = 'https://necsoura.ru/oauth-desktop.html';
 
   static TargetPlatform get _os => defaultTargetPlatform;
   static bool get _mobile => !kIsWeb && (_os == TargetPlatform.android || _os == TargetPlatform.iOS);
@@ -56,9 +68,9 @@ class NecsouraSocial {
     // Веб: всплывающее окно провайдера возвращается на страницу auth.html рядом с приложением
     if (kIsWeb) return '${Uri.base.origin}/auth.html';
     if (provider == 'google' && _os == TargetPlatform.macOS) return '$_googleMacScheme:/oauth2redirect';
+    // Приложениям VK ID разрешает только свой адрес возврата vk<id>://, Windows — https-страницу
+    if (provider == 'vk') return _schemeReturn ? 'vk$vkClientId://vk.ru/blank.html' : _vkDesktopBridge;
     if (!_schemeReturn) return 'http://localhost:$_desktopPort/oauth/$provider';
-    // Мобильным приложениям VK ID разрешает только свой адрес возврата
-    if (provider == 'vk' && _mobile) return 'vk$vkClientId://vk.ru/blank.html';
     return '$_appScheme://oauth/$provider';
   }
 
@@ -66,7 +78,7 @@ class NecsouraSocial {
     if (kIsWeb) return Uri.base.scheme;
     if (provider == 'google' && _os == TargetPlatform.macOS) return _googleMacScheme;
     if (!_schemeReturn) return 'http://localhost:$_desktopPort';
-    return provider == 'vk' && _mobile ? 'vk$vkClientId' : _appScheme;
+    return provider == 'vk' ? 'vk$vkClientId' : _appScheme;
   }
 
   /// Каким клиентом Google входим через браузер: веб — web-клиент, Mac — iOS-клиент, Windows/Linux — desktop

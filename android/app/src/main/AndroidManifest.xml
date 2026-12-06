@@ -43,6 +43,13 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="keeppixel-auth" />
             </intent-filter>
+            <!-- VK ID: возврат на vk<id Android-приложения VK>://vk.ru/blank.html (vkAndroid в lib/ui/auth_dialog.dart) -->
+            <intent-filter android:label="flutter_web_auth_2">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="vk54946012" android:host="vk.ru" />
+            </intent-filter>
         </activity>
     </application>
     <!-- Required to query activities that can process text, see:

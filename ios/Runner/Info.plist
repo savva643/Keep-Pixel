@@ -47,5 +47,17 @@
 	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<!-- Вход через Google: обратный id iOS-клиента «Keep Pixel iOS & macOS» (проект Necsoura) -->
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.googleusercontent.apps.565791003113-2mrj0inu27bhr4auegk3p3r8571bakhu</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>
